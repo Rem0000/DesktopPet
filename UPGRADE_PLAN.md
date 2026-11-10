@@ -78,7 +78,7 @@ flowchart LR
 - [x] `electron/db/`：
   - [x] `database.ts`：单例连接、WAL、`foreign_keys`、busy_timeout，关闭应用时 checkpoint WAL
   - [x] `migrations/`：带版本号的 SQL 迁移脚本 + `schema_meta` 记录版本；首个迁移 `001_init.sql`（Schema 见方案 §7.3）
-  - [ ] `repositories/`：`ThreadRepo`、`MessageRepo`、`RunRepo`、`ToolCallRepo`、`ApprovalRepo`、`TodoRepo`、`SnapshotRepo`、`MemoryRepo`、`KnowledgeRepo`
+  - [x] `repositories/`：`ThreadRepo`、`MessageRepo`、`RunRepo`、`ToolCallRepo`、`MemoryRepo`（已完成 5 个核心 repo，剩余：`ApprovalRepo`、`TodoRepo`、`SnapshotRepo`、`KnowledgeRepo`）
 - [ ] 检索层适配：
   - [ ] `SqliteVectorStore` 实现现有 `VectorStore` 接口（基于 sqlite-vec）
   - [ ] `SqliteFtsIndex` 实现 `bm25Index` 接口（基于 FTS5）
