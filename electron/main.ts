@@ -738,6 +738,14 @@ app.whenReady().then(async () => {
   registerIpc()
   await ensureDataDirs()
 
+  // P0 冒烟测试：验证 SQLite 可行性
+  if (process.env.SPIKE_SQLITE === '1') {
+    const { runSpike } = await import('./db/spike')
+    await runSpike()
+    app.quit()
+    return
+  }
+
   // Layer 3: 初始化安全审计系统
   await initializeSecurity()
 
