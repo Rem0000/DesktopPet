@@ -36,7 +36,8 @@ flowchart LR
 | 阶段 | 状态 | 开始 | 完成 | 备注 |
 |---|---|---|---|---|
 | P0 | ✅ 已完成 | 2026-11-10 | 2026-11-10 | 分支 `spike/sqlite`，开发环境全通过，打包环境有路径问题待 P1 修复 |
-| P1–P7 | ⚪ 未开始 | | | |
+| P1 | 🟡 进行中 | 2026-11-10 | | 数据库核心层完成（database.ts + migrations），开始实现 repositories |
+| P2–P7 | ⚪ 未开始 | | | |
 
 ---
 
@@ -74,9 +75,9 @@ flowchart LR
 
 **目标**：把运行时数据统一迁到 `data/agent.db`，业务行为不变。
 
-- [ ] `electron/db/`：
-  - [ ] `database.ts`：单例连接、WAL、`foreign_keys`、busy_timeout，关闭应用时 checkpoint WAL
-  - [ ] `migrations/`：带版本号的 SQL 迁移脚本 + `schema_meta` 记录版本；首个迁移 `001_init.sql`（Schema 见方案 §7.3）
+- [x] `electron/db/`：
+  - [x] `database.ts`：单例连接、WAL、`foreign_keys`、busy_timeout，关闭应用时 checkpoint WAL
+  - [x] `migrations/`：带版本号的 SQL 迁移脚本 + `schema_meta` 记录版本；首个迁移 `001_init.sql`（Schema 见方案 §7.3）
   - [ ] `repositories/`：`ThreadRepo`、`MessageRepo`、`RunRepo`、`ToolCallRepo`、`ApprovalRepo`、`TodoRepo`、`SnapshotRepo`、`MemoryRepo`、`KnowledgeRepo`
 - [ ] 检索层适配：
   - [ ] `SqliteVectorStore` 实现现有 `VectorStore` 接口（基于 sqlite-vec）
