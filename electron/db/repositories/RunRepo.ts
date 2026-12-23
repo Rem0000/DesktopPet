@@ -7,11 +7,19 @@
 import type Database from 'better-sqlite3';
 import { getDatabase } from '../database';
 
+export type RunStatus =
+  | 'running'
+  | 'waiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted';
+
 export interface Run {
   id: string;
   thread_id: string;
   mode: 'foreground' | 'background' | 'scheduled' | null;
-  status: 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+  status: RunStatus;
   stop_reason: string | null;
   steps: number;
   input_tokens: number;
@@ -26,11 +34,11 @@ export interface CreateRunInput {
   id: string;
   thread_id: string;
   mode?: 'foreground' | 'background' | 'scheduled';
-  status?: 'running' | 'waiting_approval';
+  status?: RunStatus;
 }
 
 export interface UpdateRunInput {
-  status?: 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+  status?: RunStatus;
   stop_reason?: string;
   steps?: number;
   input_tokens?: number;

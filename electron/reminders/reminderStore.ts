@@ -5,7 +5,7 @@ import type { Reminder, ReminderCreateInput } from '../../src/chat/contracts'
 import { atomicWriteTextFile } from '../fsAtomic'
 
 const STORE_VERSION = 1
-const MAX_REMINDERS = 200
+export const MAX_REMINDERS = 200
 const MAX_CONTENT = 500
 
 type ReminderDatabase = {
@@ -45,17 +45,36 @@ function resolveFireAt(input: ReminderCreateInput): string {
   throw new Error('需要提供 fireAt 或正数 delayMinutes')
 }
 
+export type ReminderStoreBackend = {
+  initialize(): Promise<void>
+  list(): Reminder[]
+  listPending(): Reminder[]
+  listDue(now?: Date): Reminder[]
+  get(id: string): Reminder | null
+  create(input: ReminderCreateInput, resolvedFireAt: string): Promise<Reminder>
+  cancel(id: string): Promise<boolean>
+  markFired(ids: string[], firedAt?: string): Promise<number>
+}
+
 export class ReminderStore {
   private readonly dataPath: string
   private database = emptyDatabase()
   private initialized = false
   private writeQueue: Promise<void> = Promise.resolve()
 
-  constructor(storageDirectory: string) {
+  constructor(
+    storageDirectory: string,
+    private readonly backend?: ReminderStoreBackend,
+  ) {
     this.dataPath = path.join(storageDirectory, 'reminder-data.json')
   }
 
   async initialize(): Promise<void> {
+    if (this.backend) {
+      await this.backend.initialize()
+      this.initialized = true
+      return
+    }
     await mkdir(path.dirname(this.dataPath), { recursive: true })
     try {
       const raw = await readFile(this.dataPath, 'utf8')
@@ -80,22 +99,28 @@ export class ReminderStore {
 
   list(): Reminder[] {
     this.assertInitialized()
+    if (this.backend) return this.backend.list()
     return clone(this.database.reminders).sort((a, b) =>
       a.fireAt.localeCompare(b.fireAt),
     )
   }
 
   listPending(): Reminder[] {
+    this.assertInitialized()
+    if (this.backend) return this.backend.listPending()
     return this.list().filter((item) => item.status === 'pending')
   }
 
   listDue(now = new Date()): Reminder[] {
+    this.assertInitialized()
+    if (this.backend) return this.backend.listDue(now)
     const iso = now.toISOString()
     return this.listPending().filter((item) => item.fireAt <= iso)
   }
 
   get(id: string): Reminder | null {
     this.assertInitialized()
+    if (this.backend) return this.backend.get(id)
     const item = this.database.reminders.find((entry) => entry.id === id)
     return item ? clone(item) : null
   }
@@ -107,6 +132,8 @@ export class ReminderStore {
       throw new Error(`提醒内容不能超过 ${MAX_CONTENT} 个字符`)
     }
     const fireAt = resolveFireAt(input)
+    this.assertInitialized()
+    if (this.backend) return this.backend.create({ ...input, content, fireAt }, fireAt)
     return this.mutate(() => {
       if (this.database.reminders.length >= MAX_REMINDERS) {
         throw new Error('提醒条目已达上限，请先清理')
@@ -126,6 +153,8 @@ export class ReminderStore {
   }
 
   async cancel(id: string): Promise<boolean> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.cancel(id)
     return this.mutate(() => {
       const item = this.database.reminders.find((entry) => entry.id === id)
       if (!item || item.status !== 'pending') return false
@@ -135,6 +164,8 @@ export class ReminderStore {
   }
 
   async markFired(ids: string[], firedAt = new Date().toISOString()): Promise<number> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.markFired(ids, firedAt)
     if (ids.length === 0) return 0
     const idSet = new Set(ids)
     return this.mutate(() => {

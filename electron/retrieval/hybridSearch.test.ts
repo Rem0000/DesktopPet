@@ -59,6 +59,50 @@ describe('hybridSearch', () => {
     expect(hits[2]?.rerankScore).toBe(1)
   })
 
+  it('可注入外部稀疏索引，替代内存 Bm25Index', async () => {
+    const calls: Array<{ query: string; topK: number }> = []
+    const hits = await hybridSearch(
+      '注入查询',
+      [
+        { id: 'a', text: '普通文本' },
+        { id: 'b', text: '另一段文本' },
+      ],
+      {
+        topK: 2,
+        embedQuery: async () => [1, 0],
+        getVector: () => undefined,
+        searchVector: () => [{ id: 'b', score: 1 }],
+        searchSparse: (query, topK) => {
+          calls.push({ query, topK })
+          return [{ id: 'b', score: 10 }]
+        },
+      },
+    )
+    expect(calls).toEqual([{ query: '注入查询', topK: 20 }])
+    expect(hits[0]?.id).toBe('b')
+    expect(hits[0]?.recallSource).toBe('both')
+  })
+
+  it('过滤外部索引中不在当前语料的陈旧命中，避免挤占候选', async () => {
+    const hits = await hybridSearch(
+      '查询',
+      [{ id: 'active', text: '当前有效内容' }],
+      {
+        topK: 1,
+        rerankTopK: 1,
+        sparseTopK: 1,
+        vectorTopK: 1,
+        embedQuery: async () => [1, 0],
+        getVector: () => undefined,
+        searchSparse: () => [{ id: 'stale', score: 100 }],
+        searchVector: () => [{ id: 'active', score: 1 }],
+      },
+    )
+
+    expect(hits.map((hit) => hit.id)).toEqual(['active'])
+    expect(hits[0]?.recallSource).toBe('vector')
+  })
+
   it('reranker 打分抛错时回退线性 Rerank，检索不中断', async () => {
     installMockEmbeddingPipeline()
     const corpus = [

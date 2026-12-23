@@ -100,6 +100,7 @@ export async function retrieveMemories(
   now = new Date(),
   getVector: (id: string) => number[] | undefined,
   searchVector?: (queryVector: number[], topK: number) => Array<{ id: string; score: number }>,
+  searchSparse?: (query: string, topK: number) => Array<{ id: string; score: number }>,
 ): Promise<MemoryItem[]> {
   const active = items.filter(
     (item) =>
@@ -131,6 +132,7 @@ export async function retrieveMemories(
       embedQuery,
       getVector,
       searchVector,
+      ...(searchSparse ? { searchSparse } : {}),
       metadataBoost: (entry) => {
         const item = entry.metadata?.item as MemoryItem | undefined
         return item ? memoryMetadataBoost(item, now) : 0
@@ -467,6 +469,9 @@ export class MemoryService {
       now,
       (id) => this.store.getVector(id),
       (queryVector, k) => this.store.searchVector(queryVector, k),
+      this.store.hasSparseIndex()
+        ? (queryText, k) => this.store.searchSparse(queryText, k) ?? []
+        : undefined,
     )
   }
 

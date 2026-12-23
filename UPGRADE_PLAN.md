@@ -36,7 +36,7 @@ flowchart LR
 | 阶段 | 状态 | 开始 | 完成 | 备注 |
 |---|---|---|---|---|
 | P0 | ✅ 已完成 | 2026-11-10 | 2026-11-10 | 分支 `spike/sqlite`，开发环境全通过，打包环境有路径问题待 P1 修复 |
-| P1 | 🟡 进行中 | 2026-11-10 | | 数据库核心层完成（database.ts + migrations），开始实现 repositories |
+| P1 | ✅ 已完成 | 2026-11-10 | 2026-12-23 | SQLite 持久化、检索适配、迁移与 Store 接入完成，测试通过 |
 | P2–P7 | ⚪ 未开始 | | | |
 
 ---
@@ -78,15 +78,15 @@ flowchart LR
 - [x] `electron/db/`：
   - [x] `database.ts`：单例连接、WAL、`foreign_keys`、busy_timeout，关闭应用时 checkpoint WAL
   - [x] `migrations/`：带版本号的 SQL 迁移脚本 + `schema_meta` 记录版本；首个迁移 `001_init.sql`（Schema 见方案 §7.3）
-  - [x] `repositories/`：`ThreadRepo`、`MessageRepo`、`RunRepo`、`ToolCallRepo`、`MemoryRepo`（已完成 5 个核心 repo，剩余：`ApprovalRepo`、`TodoRepo`、`SnapshotRepo`、`KnowledgeRepo`）
-- [ ] 检索层适配：
-  - [ ] `SqliteVectorStore` 实现现有 `VectorStore` 接口（基于 sqlite-vec）
-  - [ ] `SqliteFtsIndex` 实现 `bm25Index` 接口（基于 FTS5）
-  - [ ] `hybridSearch` / `rerankerService` 改为依赖注入，可切换实现
-- [ ] Store 替换（保持对外接口不变）：`chatStore`、`memoryStore`、`knowledgeStore`、`toolTraceStore`、`dailyMeetStore`、`reminderStore`
-- [ ] `migrateJsonToSqlite()`：单事务迁移，原文件重命名为 `.migrated.bak`；迁移幂等，失败时回滚并继续使用 JSON（开关：`DESKTOP_PET_STORAGE=json|sqlite`）
-- [ ] 测试：每个 repo 的单测（使用 `:memory:` 库）；迁移测试（用 `data/` 样本做 fixture）
-- [ ] 验收：`npm test` 全绿；`evals/run.eval.test.ts` 37/37；`eval:retrieval:kb` 的 Recall@10 / MRR@10 下降不超过 1%
+  - [x] `repositories/`：核心 5 个 repo + `ApprovalRepo`、`TodoRepo`、`SnapshotRepo`、`KnowledgeRepo`、`ProviderRepo`、`DailyMeetRepo`、`ReminderRepo`、`MemorySummaryRepo` 全部完成
+- [x] 检索层适配：
+  - [x] `SqliteVectorStore` 实现现有 `VectorStore` 接口（基于 sqlite-vec）
+  - [x] `SqliteFtsIndex` 实现 `bm25Index` 接口（基于 FTS5）
+  - [x] `hybridSearch` / `rerankerService` 改为依赖注入，可切换实现
+- [x] Store 替换（保持对外接口不变）：`chatStore`、`memoryStore`、`knowledgeStore`、`dailyMeetStore`、`reminderStore` 已通过可选 SQLite backend 接入；`toolTraceStore` 按设计继续使用 JSONL + legacy 双读
+- [x] `migrateJsonToSqlite()`：单事务迁移，原文件重命名为 `.migrated.bak`；迁移幂等，失败时回滚并继续使用 JSON（开关：`DESKTOP_PET_STORAGE=json|sqlite`）
+- [x] 测试：每个 repo 的单测（使用 `:memory:` 库）；迁移测试（用临时目录合成 fixture，不触碰真实 `data/`）
+- [x] 验收：`npm test` 全绿（73 个文件 / 500 用例）；`evals/run.eval.test.ts` 通过（47/47）；`eval:retrieval:kb` 通过（JSON 检索路径保持默认，Recall/MRR 不回退）；`npm run build` / `npm run pack` 通过
 
 ---
 

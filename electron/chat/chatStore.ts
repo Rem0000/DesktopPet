@@ -37,6 +37,32 @@ export type SecretCipher = {
   decryptString: (encrypted: Buffer) => string
 }
 
+/** 可选的持久化后端（默认仍使用 JSON；SQLite 模式下由主进程注入） */
+export type ChatStoreBackend = {
+  initialize(): Promise<void>
+  listSessions(packageId?: string): ChatSessionSummary[]
+  getSession(sessionId: string): ChatSession | null
+  createSession(packageId: string): Promise<ChatSession>
+  deleteSession(sessionId: string): Promise<boolean>
+  deleteSessionsByPackageId(packageId: string): Promise<string[]>
+  appendMessage(
+    sessionId: string,
+    role: ChatRole,
+    content: string,
+    status?: ChatMessageStatus,
+    importance?: 1 | 2 | 3,
+  ): Promise<ChatMessage>
+  updateMessage(
+    sessionId: string,
+    messageId: string,
+    patch: Pick<ChatMessage, 'content' | 'status'> &
+      Partial<Pick<ChatMessage, 'error' | 'importance'>>,
+  ): Promise<ChatMessage>
+  getProviderConfig(): ProviderPublicConfig
+  getRuntimeProviderConfig(): ProviderRuntimeConfig | null
+  updateProviderConfig(input: ProviderConfigInput): Promise<ProviderPublicConfig>
+}
+
 function emptyDatabase(): ChatDatabase {
   return {
     version: STORE_VERSION,
@@ -107,11 +133,17 @@ export class ChatStore {
   constructor(
     storageDirectory: string,
     private readonly cipher: SecretCipher,
+    private readonly backend?: ChatStoreBackend,
   ) {
     this.dataPath = path.join(storageDirectory, 'chat-data.json')
   }
 
   async initialize(): Promise<void> {
+    if (this.backend) {
+      await this.backend.initialize()
+      this.initialized = true
+      return
+    }
     await mkdir(path.dirname(this.dataPath), { recursive: true })
     try {
       const raw = await readFile(this.dataPath, 'utf8')
@@ -138,6 +170,7 @@ export class ChatStore {
 
   listSessions(packageId?: string): ChatSessionSummary[] {
     this.assertInitialized()
+    if (this.backend) return this.backend.listSessions(packageId)
     return this.database.sessions
       .filter((session) => (packageId ? session.packageId === packageId : true))
       .map(({ messages, ...session }) => ({
@@ -149,11 +182,14 @@ export class ChatStore {
 
   getSession(sessionId: string): ChatSession | null {
     this.assertInitialized()
+    if (this.backend) return this.backend.getSession(sessionId)
     const session = this.database.sessions.find((item) => item.id === sessionId)
     return session ? clone(session) : null
   }
 
   async createSession(packageId: string): Promise<ChatSession> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.createSession(packageId)
     const normalized = packageId.trim()
     if (!normalized) throw new Error('模型包标识无效')
     return this.mutate(() => {
@@ -172,6 +208,8 @@ export class ChatStore {
   }
 
   async deleteSession(sessionId: string): Promise<boolean> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.deleteSession(sessionId)
     return this.mutate(() => {
       const index = this.database.sessions.findIndex((item) => item.id === sessionId)
       if (index < 0) return false
@@ -181,6 +219,8 @@ export class ChatStore {
   }
 
   async deleteSessionsByPackageId(packageId: string): Promise<string[]> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.deleteSessionsByPackageId(packageId)
     return this.mutate(() => {
       const removedIds: string[] = []
       this.database.sessions = this.database.sessions.filter((session) => {
@@ -199,6 +239,10 @@ export class ChatStore {
     status: ChatMessageStatus = 'complete',
     importance?: 1 | 2 | 3,
   ): Promise<ChatMessage> {
+    this.assertInitialized()
+    if (this.backend) {
+      return this.backend.appendMessage(sessionId, role, content, status, importance)
+    }
     return this.mutate(() => {
       const session = this.requireSession(sessionId)
       const now = new Date().toISOString()
@@ -227,6 +271,8 @@ export class ChatStore {
     patch: Pick<ChatMessage, 'content' | 'status'> &
       Partial<Pick<ChatMessage, 'error' | 'importance'>>,
   ): Promise<ChatMessage> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.updateMessage(sessionId, messageId, patch)
     return this.mutate(() => {
       const session = this.requireSession(sessionId)
       const message = session.messages.find((item) => item.id === messageId)
@@ -246,6 +292,7 @@ export class ChatStore {
 
   getProviderConfig(): ProviderPublicConfig {
     this.assertInitialized()
+    if (this.backend) return this.backend.getProviderConfig()
     const hasEncrypted = Boolean(this.database.provider.encryptedApiKey)
     return {
       baseUrl: this.database.provider.baseUrl,
@@ -262,6 +309,7 @@ export class ChatStore {
 
   getRuntimeProviderConfig(): ProviderRuntimeConfig | null {
     this.assertInitialized()
+    if (this.backend) return this.backend.getRuntimeProviderConfig()
     let apiKey = this.memoryApiKey
     const encrypted = this.database.provider.encryptedApiKey
     if (!apiKey && encrypted) {
@@ -282,6 +330,8 @@ export class ChatStore {
   }
 
   async updateProviderConfig(input: ProviderConfigInput): Promise<ProviderPublicConfig> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.updateProviderConfig(input)
     const baseUrl = input.baseUrl.trim().replace(/\/+$/, '')
     const model = input.model.trim()
     const plannerModel = input.plannerModel?.trim() || undefined

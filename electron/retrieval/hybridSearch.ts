@@ -57,9 +57,16 @@ export async function hybridSearch(
 
   const byId = new Map(corpus.map((item) => [item.id, item]))
 
-  const bm25 = new Bm25Index()
-  bm25.build(corpus.map((item) => ({ id: item.id, text: item.text })))
-  const sparseHits = bm25.search(query, sparseTopK)
+  let sparseHits: Array<{ id: string; score: number }>
+  if (options.searchSparse) {
+    sparseHits = options.searchSparse(query, sparseTopK)
+  } else {
+    const bm25 = new Bm25Index()
+    bm25.build(corpus.map((item) => ({ id: item.id, text: item.text })))
+    sparseHits = bm25.search(query, sparseTopK)
+  }
+  // 外部索引可能仍含已过期/已删除条目；只保留当前语料，避免占用候选名额。
+  sparseHits = sparseHits.filter((hit) => byId.has(hit.id))
   const sparseScores = normalizeScores(new Map(sparseHits.map((hit) => [hit.id, hit.score])))
 
   const queryVector = await options.embedQuery(query)
@@ -78,6 +85,7 @@ export async function hybridSearch(
       .sort((a, b) => b.score - a.score)
       .slice(0, vectorTopK)
   }
+  vectorHits = vectorHits.filter((hit) => byId.has(hit.id))
   const vectorScores = normalizeScores(new Map(vectorHits.map((hit) => [hit.id, hit.score])))
 
   const sparseSet = new Set(sparseHits.map((hit) => hit.id))

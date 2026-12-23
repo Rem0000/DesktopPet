@@ -13,11 +13,22 @@ import type {
   ToolConfirmRequest,
 } from '../../src/chat/contracts'
 import {
+  resolveDataRoot,
   resolveDataSubpath,
   ensureDataDirs,
   resolveSkillsRoot,
   resolveTracePaths,
 } from '../projectPaths'
+import { getDatabase } from '../db/database'
+import { migrateJsonToSqlite } from '../db/migrateJsonToSqlite'
+import { resolveStorageMode } from '../db/storageMode'
+import {
+  SqliteChatBackend,
+  SqliteDailyMeetBackend,
+  SqliteKnowledgeBackend,
+  SqliteMemoryBackend,
+  SqliteReminderBackend,
+} from '../db/sqliteBackends'
 import {
   ensureEmbeddingModelLoaded,
   getEmbeddingModelStatus,
@@ -274,16 +285,41 @@ export async function initializeChatController(
   const remindersDir = resolveDataSubpath('reminders')
   const configDir = resolveDataSubpath('config')
 
+  // 默认保持 JSON；仅在显式开启 SQLite 时先做单事务迁移。迁移失败自动回退 JSON。
+  let sqliteDb: ReturnType<typeof getDatabase> | null = null
+  if (resolveStorageMode() === 'sqlite') {
+    try {
+      sqliteDb = getDatabase()
+      migrateJsonToSqlite({ dataRoot: resolveDataRoot(), db: sqliteDb })
+    } catch (error) {
+      sqliteDb = null
+      console.error('[storage] JSON → SQLite 迁移失败，本次继续使用 JSON 模式:', error)
+    }
+  }
+
   // Prompt 注入防护：data/config/guard-config.json 可覆盖，缺失回退默认
   const guardConfig = await loadGuardConfig(configDir)
 
-  const store = new ChatStore(chatDir, safeStorage)
+  const store = new ChatStore(
+    chatDir,
+    safeStorage,
+    sqliteDb ? new SqliteChatBackend(sqliteDb, safeStorage) : undefined,
+  )
   await store.initialize()
-  const memoryStore = new MemoryStore(memoryDir)
+  const memoryStore = new MemoryStore(
+    memoryDir,
+    sqliteDb ? new SqliteMemoryBackend(sqliteDb) : undefined,
+  )
   await memoryStore.initialize()
-  const dailyMeetStore = new DailyMeetStore(memoryDir)
+  const dailyMeetStore = new DailyMeetStore(
+    memoryDir,
+    sqliteDb ? new SqliteDailyMeetBackend(sqliteDb) : undefined,
+  )
   await dailyMeetStore.initialize()
-  const reminderStore = new ReminderStore(remindersDir)
+  const reminderStore = new ReminderStore(
+    remindersDir,
+    sqliteDb ? new SqliteReminderBackend(sqliteDb) : undefined,
+  )
   await reminderStore.initialize()
   chatStoreRef = store
   memoryStoreRef = memoryStore
@@ -341,7 +377,11 @@ export async function initializeChatController(
   )
   reminderService.registerDefaultTools()
 
-  const knowledgeStore = new KnowledgeStore(knowledgeDir)
+  const knowledgeStore = new KnowledgeStore(
+    knowledgeDir,
+    {},
+    sqliteDb ? new SqliteKnowledgeBackend(sqliteDb, knowledgeDir) : undefined,
+  )
   await knowledgeStore.initialize()
   const knowledgeService = new KnowledgeService(knowledgeStore, defaultToolRegistry)
   knowledgeService.registerDefaultTools()

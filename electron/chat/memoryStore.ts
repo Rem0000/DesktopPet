@@ -16,7 +16,7 @@ import { validateContent } from '../security/inputValidator'
 import { auditFileAccess } from '../security/fileAccessAudit'
 
 const STORE_VERSION = 1
-const MAX_ITEMS = 500
+export const MAX_ITEMS = 500
 
 type MemoryDatabase = {
   version: typeof STORE_VERSION
@@ -60,7 +60,7 @@ export function assertSafeMemoryContent(content: string): void {
   })
 }
 
-function normalizeKey(key: string | undefined, type: MemoryType): string | undefined {
+export function normalizeKey(key: string | undefined, type: MemoryType): string | undefined {
   if (type !== 'profile' && type !== 'preference') return undefined
   const normalized = key?.trim()
   if (!normalized) throw new Error(`${type} 类型记忆必须提供 key`)
@@ -68,13 +68,34 @@ function normalizeKey(key: string | undefined, type: MemoryType): string | undef
   return normalized
 }
 
-function normalizeImportance(value: MemoryImportance | undefined): MemoryImportance {
+export function normalizeImportance(value: MemoryImportance | undefined): MemoryImportance {
   if (value === 1 || value === 2 || value === 3) return value
   return 2
 }
 
-function memoryEmbeddingText(item: MemoryItem): string {
+export function memoryEmbeddingText(item: MemoryItem): string {
   return `${item.key ?? ''} ${item.content}`.trim()
+}
+
+/** 可选持久化后端；默认保持 JSON 文件实现。 */
+export type MemoryStoreBackend = {
+  initialize(): Promise<void>
+  getVector(memoryId: string): number[] | undefined
+  searchVector(queryVector: number[], topK?: number): Array<{ id: string; score: number }>
+  searchSparse?(query: string, topK?: number): Array<{ id: string; score: number }>
+  rebuildVectorIndex(): Promise<void>
+  listItems(): MemoryItem[]
+  getItem(id: string): MemoryItem | null
+  getActiveItems(now?: Date): MemoryItem[]
+  writeItem(input: MemoryWriteInput): Promise<MemoryItem>
+  updateItem(id: string, patch: MemoryUpdateInput): Promise<MemoryItem>
+  deleteItem(id: string): Promise<boolean>
+  clearItems(): Promise<number>
+  getSummary(sessionId: string): SessionMemorySummary | null
+  upsertSummary(summary: SessionMemorySummary): Promise<SessionMemorySummary>
+  touchAccessed(ids: string[], at?: string): Promise<void>
+  deleteSessionSummary(sessionId: string): Promise<boolean>
+  deleteSessionSummaries(sessionIds: string[]): Promise<number>
 }
 
 export class MemoryStore {
@@ -84,7 +105,10 @@ export class MemoryStore {
   private initialized = false
   private writeQueue: Promise<void> = Promise.resolve()
 
-  constructor(storageDirectory: string) {
+  constructor(
+    storageDirectory: string,
+    private readonly backend?: MemoryStoreBackend,
+  ) {
     this.dataPath = path.join(storageDirectory, 'memory-data.json')
 
     // Layer 1: 验证路径在 memory 区域内
@@ -99,6 +123,11 @@ export class MemoryStore {
   }
 
   async initialize(): Promise<void> {
+    if (this.backend) {
+      await this.backend.initialize()
+      this.initialized = true
+      return
+    }
     await this.vectorIndex.initialize()
     await mkdir(path.dirname(this.dataPath), { recursive: true })
     try {
@@ -128,16 +157,27 @@ export class MemoryStore {
   }
 
   getVector(memoryId: string): number[] | undefined {
+    if (this.backend) return this.backend.getVector(memoryId)
     return this.vectorIndex.get(memoryId)
   }
 
   /** ANN 向量召回：供 MemoryService 的 hybridSearch 注入 searchVector */
   searchVector(queryVector: number[], topK = 20) {
+    if (this.backend) return this.backend.searchVector(queryVector, topK)
     return this.vectorIndex.searchVector(queryVector, topK)
+  }
+
+  searchSparse(query: string, topK = 20) {
+    return this.backend?.searchSparse?.(query, topK)
+  }
+
+  hasSparseIndex(): boolean {
+    return Boolean(this.backend?.searchSparse)
   }
 
   async rebuildVectorIndex(): Promise<void> {
     this.assertInitialized()
+    if (this.backend) return this.backend.rebuildVectorIndex()
     const entries = this.getActiveItems().map((item) => ({
       id: item.id,
       text: memoryEmbeddingText(item),
@@ -147,6 +187,7 @@ export class MemoryStore {
 
   listItems(): MemoryItem[] {
     this.assertInitialized()
+    if (this.backend) return this.backend.listItems()
     return clone(this.database.items).sort((a, b) =>
       b.updatedAt.localeCompare(a.updatedAt),
     )
@@ -154,12 +195,14 @@ export class MemoryStore {
 
   getItem(id: string): MemoryItem | null {
     this.assertInitialized()
+    if (this.backend) return this.backend.getItem(id)
     const item = this.database.items.find((entry) => entry.id === id)
     return item ? clone(item) : null
   }
 
   getActiveItems(now = new Date()): MemoryItem[] {
     this.assertInitialized()
+    if (this.backend) return this.backend.getActiveItems(now)
     const iso = now.toISOString()
     return this.database.items.filter(
       (item) =>
@@ -169,6 +212,8 @@ export class MemoryStore {
   }
 
   async writeItem(input: MemoryWriteInput): Promise<MemoryItem> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.writeItem(input)
     if (input.type === 'preference') {
       throw new Error('已不支持 preference；请将模型个性化要求写入人设文件')
     }
@@ -222,6 +267,8 @@ export class MemoryStore {
   }
 
   async updateItem(id: string, patch: MemoryUpdateInput): Promise<MemoryItem> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.updateItem(id, patch)
     const item = await this.mutate(() => {
       const item = this.database.items.find((entry) => entry.id === id)
       if (!item) throw new Error('记忆条目不存在')
@@ -247,6 +294,8 @@ export class MemoryStore {
   }
 
   async deleteItem(id: string): Promise<boolean> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.deleteItem(id)
     const deleted = await this.mutate(() => {
       const index = this.database.items.findIndex((entry) => entry.id === id)
       if (index < 0) return false
@@ -258,6 +307,8 @@ export class MemoryStore {
   }
 
   async clearItems(): Promise<number> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.clearItems()
     const count = await this.mutate(() => {
       const count = this.database.items.length
       this.database.items = []
@@ -269,11 +320,14 @@ export class MemoryStore {
 
   getSummary(sessionId: string): SessionMemorySummary | null {
     this.assertInitialized()
+    if (this.backend) return this.backend.getSummary(sessionId)
     const summary = this.database.summaries.find((entry) => entry.sessionId === sessionId)
     return summary ? clone(summary) : null
   }
 
   async upsertSummary(summary: SessionMemorySummary): Promise<SessionMemorySummary> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.upsertSummary(summary)
     return this.mutate(() => {
       const index = this.database.summaries.findIndex(
         (entry) => entry.sessionId === summary.sessionId,
@@ -285,6 +339,8 @@ export class MemoryStore {
   }
 
   async touchAccessed(ids: string[], at = new Date().toISOString()): Promise<void> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.touchAccessed(ids, at)
     if (ids.length === 0) return
     const idSet = new Set(ids)
     await this.mutate(() => {
@@ -297,6 +353,8 @@ export class MemoryStore {
 
   /** 删除会话时不级联删除 L2；仅清理该会话摘要。 */
   async deleteSessionSummary(sessionId: string): Promise<boolean> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.deleteSessionSummary(sessionId)
     return this.mutate(() => {
       const index = this.database.summaries.findIndex(
         (entry) => entry.sessionId === sessionId,
@@ -308,6 +366,8 @@ export class MemoryStore {
   }
 
   async deleteSessionSummaries(sessionIds: string[]): Promise<number> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.deleteSessionSummaries(sessionIds)
     if (sessionIds.length === 0) return 0
     const idSet = new Set(sessionIds)
     return this.mutate(() => {

@@ -169,6 +169,11 @@ export class ThreadRepo {
     return this.getById(id);
   }
 
+  /** 仅更新会话最近活动时间 */
+  touch(id: string, at = new Date().toISOString()): boolean {
+    return this.db.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').run(at, id).changes > 0;
+  }
+
   /**
    * 删除会话（级联删除 messages）
    */

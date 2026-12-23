@@ -9,6 +9,7 @@
 
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
+import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDataRoot } from '../projectPaths';
 import { runMigrations } from './migrations';
@@ -24,6 +25,7 @@ export function getDatabase(): Database.Database {
   }
 
   const dbPath = path.join(resolveDataRoot(), 'agent.db');
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
   dbInstance = new Database(dbPath);
 

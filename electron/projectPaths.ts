@@ -2,16 +2,70 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
 
-/** 解析仓库根目录（含 package.json） */
-export function resolveProjectRoot(): string {
-  const candidates = [process.cwd(), path.join(__dirname, '..')]
+function getElectronApp(): typeof app | null {
   try {
-    if (typeof app?.getAppPath === 'function') {
-      candidates.push(app.getAppPath())
+    return app ?? null
+  } catch {
+    // vitest 等无 Electron 运行时
+    return null
+  }
+}
+
+function getAppPathSafely(): string | null {
+  try {
+    const electronApp = getElectronApp()
+    if (electronApp && typeof electronApp.getAppPath === 'function') {
+      return electronApp.getAppPath()
     }
   } catch {
     // vitest 等无 Electron 运行时
   }
+  return null
+}
+
+function isPackagedSafely(): boolean {
+  try {
+    return Boolean(getElectronApp()?.isPackaged)
+  } catch {
+    return false
+  }
+}
+
+function getUserDataPathSafely(): string | null {
+  try {
+    const electronApp = getElectronApp()
+    if (electronApp && typeof electronApp.getPath === 'function') {
+      const userData = electronApp.getPath('userData')
+      if (typeof userData === 'string' && userData.trim()) return userData
+    }
+  } catch {
+    // Electron 不可用或 userData 尚未就绪
+  }
+  return null
+}
+
+function fallbackUserDataPath(): string | null {
+  const appData = process.env.APPDATA?.trim()
+  return appData ? path.join(appData, 'DesktopPet') : null
+}
+
+/**
+ * 解析实际用户数据目录。
+ * 优先级：Electron userData → 打包态 APPDATA/DesktopPet。
+ * 开发态且无 Electron 时返回 null，由调用方回退项目 data/。
+ */
+function resolveUserDataRoot(): string | null {
+  const electronUserData = getUserDataPathSafely()
+  if (electronUserData) return electronUserData
+  if (isPackagedSafely()) return fallbackUserDataPath()
+  return null
+}
+
+/** 解析仓库根目录（含 package.json） */
+export function resolveProjectRoot(): string {
+  const candidates = [process.cwd(), path.join(__dirname, '..')]
+  const appPath = getAppPathSafely()
+  if (appPath) candidates.push(appPath)
   for (const dir of candidates) {
     if (fs.existsSync(path.join(dir, 'package.json'))) {
       return dir
@@ -22,10 +76,15 @@ export function resolveProjectRoot(): string {
 
 /** Live2D 导入包存放目录 */
 export function resolveLayerPacksRoot(): string {
-  return (
-    process.env.DESKTOP_PET_LAYER_PACKS ||
-    path.join(resolveProjectRoot(), 'layer-packs')
-  )
+  const override = process.env.DESKTOP_PET_LAYER_PACKS?.trim()
+  if (override) return override
+
+  if (isPackagedSafely()) {
+    const userDataRoot = resolveUserDataRoot()
+    if (userDataRoot) return path.join(userDataRoot, 'layer-packs')
+  }
+
+  return path.join(resolveProjectRoot(), 'layer-packs')
 }
 
 /**
@@ -35,7 +94,7 @@ export function resolveLayerPacksRoot(): string {
 export function resolveSkillsRoot(): string {
   if (process.env.DESKTOP_PET_SKILLS) return process.env.DESKTOP_PET_SKILLS
   try {
-    if (app.isPackaged && process.resourcesPath) {
+    if (isPackagedSafely() && process.resourcesPath) {
       return path.join(process.resourcesPath, 'skills')
     }
   } catch {
@@ -58,14 +117,18 @@ export type DataSubpath =
 
 /** 运行时持久化数据根目录（默认 <projectRoot>/data/） */
 export function resolveDataRoot(): string {
-  if (process.env.DESKTOP_PET_USE_USER_DATA === '1') {
-    try {
-      return app.getPath('userData')
-    } catch {
-      return path.join(resolveProjectRoot(), 'data')
-    }
+  // 测试、便携模式和显式部署最优先。
+  const explicitDataRoot = process.env.DESKTOP_PET_DATA?.trim()
+  if (explicitDataRoot) return explicitDataRoot
+
+  const packaged = isPackagedSafely()
+  const forceUserData = process.env.DESKTOP_PET_USE_USER_DATA === '1'
+  if (forceUserData || packaged) {
+    const userDataRoot = resolveUserDataRoot()
+    if (userDataRoot) return userDataRoot
   }
-  return process.env.DESKTOP_PET_DATA || path.join(resolveProjectRoot(), 'data')
+
+  return path.join(resolveProjectRoot(), 'data')
 }
 
 /** 数据根目录下的子路径 */

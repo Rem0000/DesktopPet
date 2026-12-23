@@ -39,6 +39,7 @@ import {
 import type { ChatService } from './chat/chatService'
 import { initializeNovelController } from './novel/novelController'
 import { ensureDataDirs, resolveDataSubpath } from './projectPaths'
+import { closeDatabase } from './db/database'
 import { initializeSecurity } from './security'
 
 registerPetAssetScheme()
@@ -784,4 +785,9 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   stopCursorFocusTracking()
   if (process.platform !== 'darwin') app.quit()
+})
+
+// 退出前 checkpoint WAL 并关闭唯一写连接；重复调用是安全的。
+app.on('will-quit', () => {
+  closeDatabase()
 })

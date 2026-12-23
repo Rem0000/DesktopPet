@@ -1,38 +1,75 @@
 /**
  * Memory Repository
  *
- * 管理记忆项（profile/fact/episode）的 CRUD 操作
+ * 管理长期记忆与会话摘要的 CRUD 操作。
  */
 
 import type Database from 'better-sqlite3';
 import { getDatabase } from '../database';
 
+export type MemoryType = 'profile' | 'preference' | 'fact' | 'commitment' | 'episode';
+
 export interface MemoryItem {
   id: string;
-  type: 'profile' | 'fact' | 'episode';
+  type: MemoryType;
+  key: string | null;
   content: string;
   importance: number;
   scope: string | null;
   workspace_id: string | null;
   source_thread_id: string | null;
+  pinned: number;
+  expires_at: string | null;
+  source_session_id: string | null;
+  source_message_ids_json: string | null;
+  last_accessed_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export interface CreateMemoryInput {
   id: string;
-  type: 'profile' | 'fact' | 'episode';
+  type: MemoryType;
+  key?: string | null;
   content: string;
   importance?: number;
   scope?: string | null;
   workspace_id?: string | null;
   source_thread_id?: string | null;
+  pinned?: boolean | number;
+  expires_at?: string | null;
+  source_session_id?: string | null;
+  source_message_ids_json?: string | null;
+  last_accessed_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface UpdateMemoryInput {
+  type?: MemoryType;
+  key?: string | null;
   content?: string;
   importance?: number;
   scope?: string | null;
+  workspace_id?: string | null;
+  source_thread_id?: string | null;
+  pinned?: boolean | number;
+  expires_at?: string | null;
+  source_session_id?: string | null;
+  source_message_ids_json?: string | null;
+  last_accessed_at?: string | null;
+  updated_at?: string;
+}
+
+export interface MemoryListOptions {
+  type?: MemoryType;
+  workspace_id?: string;
+  scope?: string;
+  min_importance?: number;
+  pinned?: boolean;
+  active_at?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export class MemoryRepo {
@@ -42,85 +79,75 @@ export class MemoryRepo {
     this.db = db || getDatabase();
   }
 
-  /**
-   * 创建新记忆
-   */
   create(input: CreateMemoryInput): MemoryItem {
     const now = new Date().toISOString();
-
     this.db.prepare(`
       INSERT INTO memory_items (
-        id, type, content, importance, scope, workspace_id,
-        source_thread_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, type, key, content, importance, scope, workspace_id,
+        source_thread_id, pinned, expires_at, source_session_id,
+        source_message_ids_json, last_accessed_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       input.id,
       input.type,
+      input.key ?? null,
       input.content,
       input.importance ?? 5,
       input.scope ?? null,
       input.workspace_id ?? null,
       input.source_thread_id ?? null,
-      now,
-      now
+      input.pinned ? 1 : 0,
+      input.expires_at ?? null,
+      input.source_session_id ?? null,
+      input.source_message_ids_json ?? null,
+      input.last_accessed_at ?? null,
+      input.created_at ?? now,
+      input.updated_at ?? input.created_at ?? now,
     );
 
     return this.getById(input.id)!;
   }
 
-  /**
-   * 根据 ID 获取记忆
-   */
   getById(id: string): MemoryItem | null {
-    const row = this.db.prepare(`
-      SELECT * FROM memory_items WHERE id = ?
-    `).get(id);
-
+    const row = this.db.prepare('SELECT * FROM memory_items WHERE id = ?').get(id);
     return row as MemoryItem | null;
   }
 
-  /**
-   * 列出记忆（支持过滤）
-   */
-  list(options?: {
-    type?: 'profile' | 'fact' | 'episode';
-    workspace_id?: string;
-    scope?: string;
-    min_importance?: number;
-    limit?: number;
-    offset?: number;
-  }): MemoryItem[] {
-    let sql = 'SELECT * FROM memory_items WHERE 1=1';
-    const params: any[] = [];
+  list(options?: MemoryListOptions): MemoryItem[] {
+    let sql = 'SELECT * FROM memory_items WHERE 1 = 1';
+    const params: unknown[] = [];
 
     if (options?.type) {
       sql += ' AND type = ?';
       params.push(options.type);
     }
-
     if (options?.workspace_id !== undefined) {
       sql += ' AND workspace_id = ?';
       params.push(options.workspace_id);
     }
-
     if (options?.scope) {
       sql += ' AND scope = ?';
       params.push(options.scope);
     }
-
     if (options?.min_importance !== undefined) {
       sql += ' AND importance >= ?';
       params.push(options.min_importance);
     }
+    if (options?.pinned !== undefined) {
+      sql += ' AND pinned = ?';
+      params.push(options.pinned ? 1 : 0);
+    }
+    if (options?.active_at) {
+      sql += ' AND (expires_at IS NULL OR expires_at > ?)';
+      params.push(options.active_at);
+    }
 
-    sql += ' ORDER BY importance DESC, updated_at DESC';
-
-    if (options?.limit) {
+    sql += ' ORDER BY pinned DESC, importance DESC, updated_at DESC';
+    if (options?.limit !== undefined) {
       sql += ' LIMIT ?';
       params.push(options.limit);
     }
-
-    if (options?.offset) {
+    if (options?.offset !== undefined) {
       sql += ' OFFSET ?';
       params.push(options.offset);
     }
@@ -128,106 +155,100 @@ export class MemoryRepo {
     return this.db.prepare(sql).all(...params) as MemoryItem[];
   }
 
-  /**
-   * 更新记忆
-   */
   update(id: string, input: UpdateMemoryInput): MemoryItem | null {
-    const updates: string[] = [];
-    const params: any[] = [];
+    const fields: string[] = [];
+    const params: unknown[] = [];
+    const assign = (column: string, value: unknown) => {
+      fields.push(`${column} = ?`);
+      params.push(value);
+    };
 
-    if (input.content !== undefined) {
-      updates.push('content = ?');
-      params.push(input.content);
+    if (input.type !== undefined) assign('type', input.type);
+    if (input.key !== undefined) assign('key', input.key);
+    if (input.content !== undefined) assign('content', input.content);
+    if (input.importance !== undefined) assign('importance', input.importance);
+    if (input.scope !== undefined) assign('scope', input.scope);
+    if (input.workspace_id !== undefined) assign('workspace_id', input.workspace_id);
+    if (input.source_thread_id !== undefined) assign('source_thread_id', input.source_thread_id);
+    if (input.pinned !== undefined) assign('pinned', input.pinned ? 1 : 0);
+    if (input.expires_at !== undefined) assign('expires_at', input.expires_at);
+    if (input.source_session_id !== undefined) assign('source_session_id', input.source_session_id);
+    if (input.source_message_ids_json !== undefined) {
+      assign('source_message_ids_json', input.source_message_ids_json);
     }
+    if (input.last_accessed_at !== undefined) assign('last_accessed_at', input.last_accessed_at);
+    if (input.updated_at !== undefined) assign('updated_at', input.updated_at);
 
-    if (input.importance !== undefined) {
-      updates.push('importance = ?');
-      params.push(input.importance);
-    }
+    if (fields.length === 0) return this.getById(id);
 
-    if (input.scope !== undefined) {
-      updates.push('scope = ?');
-      params.push(input.scope);
-    }
-
-    if (updates.length === 0) {
-      return this.getById(id);
-    }
-
-    updates.push('updated_at = ?');
-    params.push(new Date().toISOString());
     params.push(id);
-
-    this.db.prepare(`
-      UPDATE memory_items SET ${updates.join(', ')} WHERE id = ?
-    `).run(...params);
-
+    this.db.prepare(`UPDATE memory_items SET ${fields.join(', ')} WHERE id = ?`).run(...params);
     return this.getById(id);
   }
 
-  /**
-   * 删除记忆
-   */
   delete(id: string): void {
     this.db.prepare('DELETE FROM memory_items WHERE id = ?').run(id);
   }
 
-  /**
-   * 根据内容查找记忆（精确匹配，用于去重）
-   */
-  findByContent(content: string, type?: 'profile' | 'fact' | 'episode'): MemoryItem | null {
-    let sql = 'SELECT * FROM memory_items WHERE content = ?';
-    const params: any[] = [content];
+  deleteMany(ids: string[]): number {
+    if (ids.length === 0) return 0;
+    const statement = this.db.prepare('DELETE FROM memory_items WHERE id = ?');
+    return this.db.transaction(() => ids.reduce(
+      (count, id) => count + Number(statement.run(id).changes > 0),
+      0,
+    ))();
+  }
 
+  findByContent(content: string, type?: MemoryType): MemoryItem | null {
+    let sql = 'SELECT * FROM memory_items WHERE content = ?';
+    const params: unknown[] = [content];
     if (type) {
       sql += ' AND type = ?';
       params.push(type);
     }
-
     sql += ' LIMIT 1';
-
-    const row = this.db.prepare(sql).get(...params);
-    return row as MemoryItem | null;
+    return this.db.prepare(sql).get(...params) as MemoryItem | null;
   }
 
-  /**
-   * 统计记忆数量
-   */
-  count(options?: {
-    type?: 'profile' | 'fact' | 'episode';
-    workspace_id?: string;
-  }): number {
-    let sql = 'SELECT COUNT(*) as count FROM memory_items WHERE 1=1';
-    const params: any[] = [];
+  findByTypeAndKey(type: MemoryType, key: string): MemoryItem | null {
+    return (this.db.prepare(`
+      SELECT * FROM memory_items WHERE type = ? AND key = ? LIMIT 1
+    `).get(type, key) as MemoryItem | undefined) ?? null;
+  }
 
+  touchAccessed(ids: string[], at = new Date().toISOString()): number {
+    if (ids.length === 0) return 0;
+    const statement = this.db.prepare(`
+      UPDATE memory_items SET last_accessed_at = ? WHERE id = ?
+    `);
+    return this.db.transaction(() => ids.reduce(
+      (count, id) => count + statement.run(at, id).changes,
+      0,
+    ))();
+  }
+
+  count(options?: { type?: MemoryType; workspace_id?: string }): number {
+    let sql = 'SELECT COUNT(*) AS count FROM memory_items WHERE 1 = 1';
+    const params: unknown[] = [];
     if (options?.type) {
       sql += ' AND type = ?';
       params.push(options.type);
     }
-
     if (options?.workspace_id !== undefined) {
       sql += ' AND workspace_id = ?';
       params.push(options.workspace_id);
     }
-
-    const result = this.db.prepare(sql).get(...params) as { count: number };
-    return result.count;
+    return (this.db.prepare(sql).get(...params) as { count: number }).count;
   }
 
-  /**
-   * 获取全局 profile（用于 companion 模式）
-   */
   getGlobalProfile(): MemoryItem[] {
     return this.db.prepare(`
       SELECT * FROM memory_items
       WHERE type = 'profile' AND (scope IS NULL OR scope = 'global')
-      ORDER BY importance DESC
+      ORDER BY pinned DESC, importance DESC, updated_at DESC
     `).all() as MemoryItem[];
   }
 
-  /**
-   * 获取工作区相关的记忆（用于 assistant 模式）
-   */
   getWorkspaceMemories(workspaceId: string, options?: {
     min_importance?: number;
     limit?: number;
@@ -236,20 +257,16 @@ export class MemoryRepo {
       SELECT * FROM memory_items
       WHERE workspace_id = ? OR scope = 'global'
     `;
-    const params: any[] = [workspaceId];
-
+    const params: unknown[] = [workspaceId];
     if (options?.min_importance !== undefined) {
       sql += ' AND importance >= ?';
       params.push(options.min_importance);
     }
-
-    sql += ' ORDER BY importance DESC, updated_at DESC';
-
-    if (options?.limit) {
+    sql += ' ORDER BY pinned DESC, importance DESC, updated_at DESC';
+    if (options?.limit !== undefined) {
       sql += ' LIMIT ?';
       params.push(options.limit);
     }
-
     return this.db.prepare(sql).all(...params) as MemoryItem[];
   }
 }

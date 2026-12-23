@@ -15,7 +15,7 @@ import { extractSearchTerms } from '../retrieval/tokenize'
 import { AnnVectorStore } from '../retrieval/annVectorStore'
 import { atomicWriteTextFile } from '../fsAtomic'
 import * as rerankService from '../retrieval/rerankerService'
-import { EmbeddingModelError, type RerankItem } from '../retrieval/types'
+import { EmbeddingModelError, type RerankFn, type RerankItem } from '../retrieval/types'
 
 const KNOWLEDGE_INDEX_VERSION = 3
 const REBUILD_BATCH_SIZE = 8
@@ -138,6 +138,23 @@ export type KnowledgeStoreOptions = {
   vectorScoreThreshold?: number
   rerankTopK?: number
   rerankCandidateTopK?: number
+  /** 可选重排实现（依赖注入）；缺省使用本地 rerankerService */
+  rerank?: RerankFn
+}
+
+/** 可选持久化后端；默认保持 JSON index + vectors.json 实现。 */
+export type KnowledgeStoreBackend = {
+  initialize(): Promise<void>
+  listDocuments(): KnowledgeDocument[]
+  listChunks(): KnowledgeChunk[]
+  listParentChunks(): KnowledgeChunk[]
+  listChildChunks(): KnowledgeChunk[]
+  isRebuildRequired(): boolean
+  importFile(sourcePath: string): Promise<KnowledgeDocument>
+  importText(title: string, text: string, sourceName?: string): Promise<KnowledgeDocument>
+  deleteDocument(documentId: string): Promise<boolean>
+  search(query: string, topK?: number): Promise<KnowledgeHit[]>
+  rebuildIndex(onProgress?: (done: number, total: number) => void): Promise<void>
 }
 
 export class KnowledgeStore {
@@ -149,13 +166,18 @@ export class KnowledgeStore {
   private readonly vectorScoreThreshold: number
   private readonly rerankTopK: number
   private readonly rerankCandidateTopK: number
+  private readonly rerankFn: RerankFn
   private index = emptyIndex()
   private initialized = false
   private rebuildRequired = false
   private writeQueue: Promise<void> = Promise.resolve()
   private rebuildQueue: Promise<void> = Promise.resolve()
 
-  constructor(storageDirectory: string, options: KnowledgeStoreOptions = {}) {
+  constructor(
+    storageDirectory: string,
+    options: KnowledgeStoreOptions = {},
+    private readonly backend?: KnowledgeStoreBackend,
+  ) {
     this.root = storageDirectory
     this.docsDir = path.join(this.root, 'documents')
     this.indexPath = path.join(this.root, 'index.json')
@@ -164,9 +186,16 @@ export class KnowledgeStore {
     this.vectorScoreThreshold = options.vectorScoreThreshold ?? 0.55
     this.rerankTopK = options.rerankTopK ?? 20
     this.rerankCandidateTopK = options.rerankCandidateTopK ?? 10
+    this.rerankFn = options.rerank
+      ?? ((query, candidates) => rerankService.rerank(query, candidates, this.rerankTopK))
   }
 
   async initialize(): Promise<void> {
+    if (this.backend) {
+      await this.backend.initialize()
+      this.initialized = true
+      return
+    }
     await mkdir(this.docsDir, { recursive: true })
     await this.vectorStore.initialize()
     try {
@@ -209,31 +238,38 @@ export class KnowledgeStore {
 
   listDocuments(): KnowledgeDocument[] {
     this.assertInitialized()
+    if (this.backend) return this.backend.listDocuments()
     return structuredClone(this.index.documents).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 
   /** 兼容既有评测：默认只暴露父块，即可被 Agent 实际注入的正文块。 */
   listChunks(): KnowledgeChunk[] {
     this.assertInitialized()
+    if (this.backend) return this.backend.listChunks()
     return structuredClone(this.index.chunks.filter((chunk) => chunk.kind === 'parent'))
   }
 
   listParentChunks(): KnowledgeChunk[] {
+    this.assertInitialized()
+    if (this.backend) return this.backend.listParentChunks()
     return this.listChunks()
   }
 
   listChildChunks(): KnowledgeChunk[] {
     this.assertInitialized()
+    if (this.backend) return this.backend.listChildChunks()
     return structuredClone(this.index.chunks.filter((chunk) => chunk.kind === 'child'))
   }
 
   isRebuildRequired(): boolean {
     this.assertInitialized()
+    if (this.backend) return this.backend.isRebuildRequired()
     return this.rebuildRequired
   }
 
   async importFile(sourcePath: string): Promise<KnowledgeDocument> {
     this.assertInitialized()
+    if (this.backend) return this.backend.importFile(sourcePath)
     const ext = path.extname(sourcePath).toLowerCase()
     if (ext !== '.md' && ext !== '.txt') throw new Error('仅支持导入 .md / .txt 文件')
     const sourceName = path.basename(sourcePath)
@@ -251,6 +287,7 @@ export class KnowledgeStore {
 
   async importText(title: string, text: string, sourceName = `${title}.md`): Promise<KnowledgeDocument> {
     this.assertInitialized()
+    if (this.backend) return this.backend.importText(title, text, sourceName)
     if (!text.trim()) throw new Error('文档内容为空')
     const id = randomUUID()
     const relativePath = `${id}.md`
@@ -262,6 +299,7 @@ export class KnowledgeStore {
 
   async deleteDocument(documentId: string): Promise<boolean> {
     this.assertInitialized()
+    if (this.backend) return this.backend.deleteDocument(documentId)
     const document = this.index.documents.find((item) => item.id === documentId)
     if (!document) return false
     const childIds = this.index.chunks
@@ -280,6 +318,7 @@ export class KnowledgeStore {
 
   async search(query: string, topK = 4): Promise<KnowledgeHit[]> {
     this.assertInitialized()
+    if (this.backend) return this.backend.search(query, topK)
     this.assertIndexReady()
     if (!query.trim()) return []
     const documents = new Map(this.index.documents.map((item) => [item.id, item]))
@@ -300,7 +339,7 @@ export class KnowledgeStore {
       ...(this.enableRerank
         ? {
             rerankTopK: candidateTopK,
-            reranker: (q: string, candidates: RerankItem[]) => rerankService.rerank(q, candidates, this.rerankTopK),
+            reranker: (q: string, candidates: RerankItem[]) => this.rerankFn(q, candidates),
           }
         : {}),
       metadataBoost: (item) => {
@@ -351,6 +390,7 @@ export class KnowledgeStore {
 
   async rebuildIndex(onProgress?: (done: number, total: number) => void): Promise<void> {
     this.assertInitialized()
+    if (this.backend) return this.backend.rebuildIndex(onProgress)
     const operation = this.rebuildQueue.then(async () => {
       const documents = [...this.index.documents]
       const rebuiltChunks: KnowledgeChunk[] = []

@@ -19,6 +19,12 @@ function isDatabase(value: unknown): value is DailyMeetDatabase {
   )
 }
 
+export type DailyMeetStoreBackend = {
+  initialize(): Promise<void>
+  getLastMeetDate(packageId: string): string | null
+  setMeetToday(packageId: string, date: string): Promise<void>
+}
+
 /**
  * 每日首次见面状态：按 Live2D 包记录"当日是否已首次对话"（`lastMeetDate: 'YYYY-MM-DD'`）。
  * 跨会话、跨应用重启持久化；原子写 + 串行队列避免并发读改写丢失。
@@ -29,11 +35,19 @@ export class DailyMeetStore {
   private initialized = false
   private writeQueue: Promise<void> = Promise.resolve()
 
-  constructor(storageDirectory: string) {
+  constructor(
+    storageDirectory: string,
+    private readonly backend?: DailyMeetStoreBackend,
+  ) {
     this.dataPath = path.join(storageDirectory, 'daily-meet.json')
   }
 
   async initialize(): Promise<void> {
+    if (this.backend) {
+      await this.backend.initialize()
+      this.initialized = true
+      return
+    }
     await mkdir(path.dirname(this.dataPath), { recursive: true })
     try {
       const raw = await readFile(this.dataPath, 'utf8')
@@ -52,12 +66,15 @@ export class DailyMeetStore {
   /** 返回该包最近一次"首次见面"的本地日期（YYYY-MM-DD）；无记录返回 null */
   getLastMeetDate(packageId: string): string | null {
     this.assertInitialized()
+    if (this.backend) return this.backend.getLastMeetDate(packageId)
     const record = this.database.byPackage[packageId]
     return record && typeof record.lastMeetDate === 'string' ? record.lastMeetDate : null
   }
 
   /** 记录该包"今天已首次见面" */
   async setMeetToday(packageId: string, date: string): Promise<void> {
+    this.assertInitialized()
+    if (this.backend) return this.backend.setMeetToday(packageId, date)
     await this.mutate(() => {
       this.database.byPackage[packageId] = { lastMeetDate: date }
     })

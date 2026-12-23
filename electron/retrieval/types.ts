@@ -43,6 +43,11 @@ export type HybridSearchOptions = {
    * 全量余弦扫描；未传入时回退现状全量扫描（行为不变）。
    */
   searchVector?: (queryVector: number[], topK: number) => Array<{ id: string; score: number }>
+  /**
+   * 稀疏召回回调：传入时使用外部索引（例如 SQLite FTS5）的 BM25 结果，
+   * 取代 hybridSearch 内部临时构建的内存 Bm25Index；未传入时保持原行为。
+   */
+  searchSparse?: (query: string, topK: number) => Array<{ id: string; score: number }>
   metadataBoost?: (item: RetrievalCorpusItem) => number
   /**
    * 可选 cross-encoder 重排：传入时对 RRF 融合后的候选集打分，最终排序以 rerank 分为准；

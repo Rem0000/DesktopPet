@@ -10,49 +10,80 @@ import type Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MIGRATIONS_DIR = __dirname;
+const DEFAULT_MIGRATIONS_DIR = __dirname;
 
-interface Migration {
+export interface Migration {
   version: number;
   name: string;
   sql: string;
 }
 
-/**
- * 加载所有迁移脚本（从文件系统或嵌入的字符串）
- */
-function loadMigrations(): Migration[] {
-  const migrations: Migration[] = [];
+export interface RunMigrationsOptions {
+  /** 显式注入迁移列表（测试或自定义构建） */
+  migrations?: Migration[];
+  /** 指定 SQL 迁移目录；无 .sql 文件时回退到内嵌迁移 */
+  migrationsDir?: string;
+  /** 强制使用内嵌迁移（打包环境） */
+  useEmbedded?: boolean;
+}
 
-  // 开发环境：从文件系统读取
+function readMigrationsFromDirectory(directory: string): Migration[] {
   try {
-    const files = fs.readdirSync(MIGRATIONS_DIR)
-      .filter(f => f.endsWith('.sql'))
+    const files = fs.readdirSync(directory)
+      .filter((file) => file.endsWith('.sql'))
       .sort();
 
+    const migrations: Migration[] = [];
     for (const file of files) {
       const match = /^(\d+)_(.+)\.sql$/.exec(file);
       if (!match) continue;
 
       const version = parseInt(match[1], 10);
+      if (!Number.isFinite(version)) continue;
       const name = match[2];
-      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf-8');
-
+      const sql = fs.readFileSync(path.join(directory, file), 'utf-8');
       migrations.push({ version, name, sql });
     }
-  } catch (error) {
-    // 打包环境：使用内嵌的迁移（见下方 EMBEDDED_MIGRATIONS）
-    console.log('[Migrations] Using embedded migrations (packaged mode)');
-    return EMBEDDED_MIGRATIONS;
+    return migrations.sort((a, b) => a.version - b.version);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 加载迁移脚本（显式列表 → 文件系统 → 内嵌迁移）。
+ */
+export function loadMigrations(options: RunMigrationsOptions = {}): Migration[] {
+  if (options.migrations) {
+    return [...options.migrations].sort((a, b) => a.version - b.version);
+  }
+  if (!options.useEmbedded) {
+    const migrations = readMigrationsFromDirectory(
+      options.migrationsDir ?? DEFAULT_MIGRATIONS_DIR,
+    );
+    if (migrations.length > 0) return migrations;
   }
 
-  return migrations;
+  console.log('[Migrations] Using embedded migrations (packaged mode or no .sql files)');
+  return [...EMBEDDED_MIGRATIONS].sort((a, b) => a.version - b.version);
+}
+
+function normalizeMigrationOptions(
+  optionsOrMigrations: RunMigrationsOptions | Migration[] = {},
+): RunMigrationsOptions {
+  return Array.isArray(optionsOrMigrations)
+    ? { migrations: optionsOrMigrations }
+    : optionsOrMigrations;
 }
 
 /**
  * 运行所有待执行的迁移
  */
-export function runMigrations(db: Database.Database): void {
+export function runMigrations(
+  db: Database.Database,
+  optionsOrMigrations: RunMigrationsOptions | Migration[] = {},
+): void {
+  const options = normalizeMigrationOptions(optionsOrMigrations);
   // 确保 schema_meta 表存在
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_meta (
@@ -69,7 +100,7 @@ export function runMigrations(db: Database.Database): void {
   const currentVer = currentVersion ? parseInt(currentVersion, 10) : 0;
 
   // 加载并执行待执行的迁移
-  const migrations = loadMigrations().filter(m => m.version > currentVer);
+  const migrations = loadMigrations(options).filter(m => m.version > currentVer);
 
   if (migrations.length === 0) {
     console.log(`[Migrations] Database is up to date (version ${currentVer})`);
@@ -82,13 +113,15 @@ export function runMigrations(db: Database.Database): void {
     console.log(`[Migrations] Applying ${migration.version}_${migration.name}...`);
 
     try {
-      db.exec(migration.sql);
-
-      // 更新版本号
-      db.prepare(`
-        INSERT OR REPLACE INTO schema_meta (key, value)
-        VALUES ('db_version', ?)
-      `).run(migration.version.toString());
+      // 每个版本在单独事务中完成「执行 SQL + 记录版本」，失败时整版本回滚。
+      const applyMigration = db.transaction(() => {
+        db.exec(migration.sql);
+        db.prepare(`
+          INSERT OR REPLACE INTO schema_meta (key, value)
+          VALUES ('db_version', ?)
+        `).run(migration.version.toString());
+      });
+      applyMigration();
 
       console.log(`[Migrations] ✓ ${migration.version}_${migration.name} applied`);
     } catch (error) {
@@ -308,5 +341,98 @@ CREATE TABLE mcp_servers (
   enabled INTEGER DEFAULT 1
 );
     `
+  }
+,
+  {
+    version: 2,
+    name: 'p1_runtime_persistence',
+    sql: `
+-- 002_p1_runtime_persistence.sql: P1 运行时持久化补齐
+-- 注意：001_init.sql 已发布，不再修改；后续变更以增量迁移表达。
+
+ALTER TABLE messages ADD COLUMN updated_at TEXT;
+ALTER TABLE messages ADD COLUMN error_json TEXT;
+UPDATE messages SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE memory_items ADD COLUMN key TEXT;
+ALTER TABLE memory_items ADD COLUMN pinned INTEGER DEFAULT 0;
+ALTER TABLE memory_items ADD COLUMN expires_at TEXT;
+ALTER TABLE memory_items ADD COLUMN source_session_id TEXT;
+ALTER TABLE memory_items ADD COLUMN source_message_ids_json TEXT;
+ALTER TABLE memory_items ADD COLUMN last_accessed_at TEXT;
+
+CREATE TABLE memory_summaries (
+  session_id TEXT PRIMARY KEY,
+  summary TEXT NOT NULL,
+  covered_until_message_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE provider_config (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  base_url TEXT NOT NULL,
+  model TEXT NOT NULL,
+  planner_model TEXT,
+  encrypted_api_key TEXT,
+  updated_at TEXT NOT NULL
+);
+
+ALTER TABLE kb_documents ADD COLUMN source_name TEXT;
+ALTER TABLE kb_documents ADD COLUMN relative_path TEXT;
+ALTER TABLE kb_documents ADD COLUMN updated_at TEXT;
+UPDATE kb_documents SET source_name = title WHERE source_name IS NULL;
+UPDATE kb_documents SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE kb_chunks ADD COLUMN title TEXT;
+ALTER TABLE kb_chunks ADD COLUMN heading_path_json TEXT;
+ALTER TABLE kb_chunks ADD COLUMN start_offset INTEGER;
+ALTER TABLE kb_chunks ADD COLUMN end_offset INTEGER;
+ALTER TABLE kb_chunks ADD COLUMN parent_start_offset INTEGER;
+ALTER TABLE kb_chunks ADD COLUMN parent_end_offset INTEGER;
+ALTER TABLE kb_chunks ADD COLUMN kind TEXT;
+
+CREATE TABLE daily_meets (
+  package_id TEXT PRIMARY KEY,
+  last_meet_date TEXT NOT NULL
+);
+
+CREATE TABLE reminders (
+  id TEXT PRIMARY KEY,
+  content TEXT NOT NULL,
+  fire_at TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  source_session_id TEXT,
+  fired_at TEXT
+);
+CREATE INDEX idx_reminders_fire ON reminders(status, fire_at);
+
+-- 字符串 ID 与 sqlite-vec / FTS5 内部 rowid 的映射
+CREATE TABLE memory_vec_map (
+  id TEXT PRIMARY KEY,
+  vec_rowid INTEGER NOT NULL UNIQUE,
+  dimension INTEGER NOT NULL DEFAULT 512
+);
+
+CREATE TABLE memory_fts_map (
+  id TEXT PRIMARY KEY,
+  fts_rowid INTEGER NOT NULL UNIQUE,
+  content_tokens TEXT NOT NULL
+);
+
+CREATE TABLE kb_vec_map (
+  id TEXT PRIMARY KEY,
+  vec_rowid INTEGER NOT NULL UNIQUE,
+  dimension INTEGER NOT NULL DEFAULT 512
+);
+
+CREATE TABLE kb_fts_map (
+  id TEXT PRIMARY KEY,
+  fts_rowid INTEGER NOT NULL UNIQUE,
+  content_tokens TEXT NOT NULL
+);
+
+CREATE INDEX idx_kb_chunks_document_kind ON kb_chunks(document_id, kind);
+`
   }
 ];

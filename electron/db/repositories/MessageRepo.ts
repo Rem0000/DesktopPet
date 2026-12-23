@@ -18,6 +18,8 @@ export interface Message {
   status: string | null;
   importance: number | null;
   created_at: string;
+  updated_at: string | null;
+  error_json: string | null;
 }
 
 export interface CreateMessageInput {
@@ -30,12 +32,16 @@ export interface CreateMessageInput {
   tool_call_id?: string | null;
   status?: string | null;
   importance?: number | null;
+  updated_at?: string | null;
+  error_json?: string | null;
 }
 
 export interface UpdateMessageInput {
   content?: string | null;
   status?: string | null;
   importance?: number | null;
+  updated_at?: string | null;
+  error_json?: string | null;
 }
 
 export class MessageRepo {
@@ -54,8 +60,8 @@ export class MessageRepo {
     this.db.prepare(`
       INSERT INTO messages (
         id, thread_id, run_id, role, content, tool_calls_json,
-        tool_call_id, status, importance, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        tool_call_id, status, importance, created_at, updated_at, error_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       input.id,
       input.thread_id,
@@ -66,7 +72,9 @@ export class MessageRepo {
       input.tool_call_id ?? null,
       input.status ?? null,
       input.importance ?? null,
-      now
+      now,
+      input.updated_at ?? now,
+      input.error_json ?? null
     );
 
     return this.getById(input.id)!;
@@ -152,6 +160,16 @@ export class MessageRepo {
     if (input.importance !== undefined) {
       updates.push('importance = ?');
       params.push(input.importance);
+    }
+
+    if (input.updated_at !== undefined) {
+      updates.push('updated_at = ?');
+      params.push(input.updated_at);
+    }
+
+    if (input.error_json !== undefined) {
+      updates.push('error_json = ?');
+      params.push(input.error_json);
     }
 
     if (updates.length === 0) {
