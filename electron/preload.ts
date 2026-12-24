@@ -23,6 +23,17 @@ import type {
   RelationshipPanelView,
   RelationshipPatch,
 } from '../src/chat/contracts'
+import type {
+  AgentApprovalResponseInput,
+  AgentEvent,
+  AgentResumeInput,
+  AgentRunSnapshot,
+  AgentStartInput,
+  AgentStartResult,
+  AgentThread,
+  CreateAgentThreadInput,
+  UpdateAgentThreadInput,
+} from '../src/agent/contracts'
 
 export type Live2DRuntime = 'cubism2' | 'cubism4'
 
@@ -185,6 +196,44 @@ const api = {
     }
   },
 
+  agent: {
+    threads: {
+      list: (includeArchived = false): Promise<AgentThread[]> =>
+        ipcRenderer.invoke('agent:threads:list', { includeArchived }),
+      create: (input: CreateAgentThreadInput = {}): Promise<AgentThread> =>
+        ipcRenderer.invoke('agent:threads:create', input),
+      get: (threadId: string): Promise<AgentThread | null> =>
+        ipcRenderer.invoke('agent:threads:get', threadId),
+      update: (
+        threadId: string,
+        input: UpdateAgentThreadInput,
+      ): Promise<AgentThread | null> =>
+        ipcRenderer.invoke('agent:threads:update', threadId, input),
+      delete: (threadId: string): Promise<boolean> =>
+        ipcRenderer.invoke('agent:threads:delete', threadId),
+    },
+    run: {
+      start: (input: AgentStartInput): Promise<AgentStartResult> =>
+        ipcRenderer.invoke('agent:run:start', input),
+      cancel: (runId: string): Promise<AgentRunSnapshot> =>
+        ipcRenderer.invoke('agent:run:cancel', runId),
+      resume: (input: AgentResumeInput): Promise<AgentStartResult> =>
+        ipcRenderer.invoke('agent:run:resume', input),
+      snapshot: (runId: string): Promise<AgentRunSnapshot> =>
+        ipcRenderer.invoke('agent:run:snapshot', runId),
+    },
+    approval: {
+      respond: (input: AgentApprovalResponseInput): Promise<AgentRunSnapshot> =>
+        ipcRenderer.invoke('agent:approval:respond', input),
+    },
+    onEvent: (cb: (event: AgentEvent) => void) => {
+      const handler = (_: unknown, event: AgentEvent) => cb(event)
+      ipcRenderer.on('agent:event', handler)
+      return () => {
+        ipcRenderer.removeListener('agent:event', handler)
+      }
+    },
+  },
   chat: {
     getProviderConfig: (): Promise<ProviderPublicConfig> =>
       ipcRenderer.invoke('chat:config:get'),

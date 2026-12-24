@@ -103,6 +103,12 @@ export type TraceStepNode =
   | 'maybeReplan'
   | 'model'
   | 'commit'
+  | 'prepare'
+  | 'guard'
+  | 'agent'
+  | 'approve'
+  | 'tools'
+  | 'finalize'
 
 /** 模型调用类型 */
 export type TraceModelCallKind = 'plan' | 'reply' | 'summary' | 'oneshot'

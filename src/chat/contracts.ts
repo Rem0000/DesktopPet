@@ -346,6 +346,14 @@ export type AgentToolContext = {
   packageId: string
 }
 
+export type ToolCategory =
+  | 'read'
+  | 'search'
+  | 'write'
+  | 'execute'
+  | 'memory'
+  | 'other'
+
 export type AgentTool<Input = unknown, Output = unknown> = {
   name: string
   description: string
@@ -355,6 +363,14 @@ export type AgentTool<Input = unknown, Output = unknown> = {
   enabled?: boolean
   /** 默认 safe */
   riskLevel?: ToolRiskLevel
+  /** 工具语义分类；用于审批展示、并发调度和后续权限规则 */
+  category?: ToolCategory
+  /** 为 true 时可在同一工具批次内并行；默认按 category 推导 */
+  concurrencySafe?: boolean
+  /** 注入模型的工具输出上限；默认 20,000 字符 */
+  maxOutputChars?: number
+  /** 生成审批卡片的人类可读摘要；缺省回退 description */
+  describeForApproval?: (input: unknown, ctx?: AgentToolContext) => string
   validate: (input: unknown) => Input
   execute: (input: Input, signal: AbortSignal, ctx?: AgentToolContext) => Promise<Output>
   /**

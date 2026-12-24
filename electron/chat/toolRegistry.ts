@@ -1,5 +1,7 @@
 import type {
   AgentTool,
+  AgentToolContext,
+  ToolCategory,
   ToolConfigOverride,
   ToolRiskLevel,
 } from '../../src/chat/contracts'
@@ -11,8 +13,20 @@ export type RegisteredToolMeta = {
   description: string
   enabled: boolean
   riskLevel: ToolRiskLevel
+  category: ToolCategory
+  concurrencySafe: boolean
+  maxOutputChars: number
   hasParameters: boolean
 }
+
+export type ToolExecutionPolicy = {
+  category: ToolCategory
+  concurrencySafe: boolean
+  maxOutputChars: number
+  riskLevel: ToolRiskLevel
+}
+
+export const DEFAULT_TOOL_MAX_OUTPUT_CHARS = 20_000
 
 function resolveEnabled(
   tool: AgentTool,
@@ -25,6 +39,27 @@ function resolveEnabled(
 
 function resolveRiskLevel(tool: AgentTool): ToolRiskLevel {
   return tool.riskLevel === 'confirm' ? 'confirm' : 'safe'
+}
+
+function resolveCategory(tool: AgentTool): ToolCategory {
+  if (tool.category) return tool.category
+  return resolveRiskLevel(tool) === 'confirm' ? 'write' : 'other'
+}
+
+function resolveConcurrencySafe(tool: AgentTool, category: ToolCategory): boolean {
+  // 只有只读/检索工具可以并行；即使工具误声明为并发安全，
+  // 写、执行、记忆和其他副作用工具也必须串行执行。
+  if (category !== 'read' && category !== 'search') return false
+  if (typeof tool.concurrencySafe === 'boolean') return tool.concurrencySafe
+  return true
+}
+
+function resolveMaxOutputChars(tool: AgentTool): number {
+  const value = tool.maxOutputChars
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_TOOL_MAX_OUTPUT_CHARS
+  }
+  return Math.min(200_000, Math.max(1_000, Math.round(value)))
 }
 
 export class ToolRegistry {
@@ -54,13 +89,19 @@ export class ToolRegistry {
   }
 
   listMeta(): RegisteredToolMeta[] {
-    return this.list().map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      enabled: resolveEnabled(tool, this.overrides),
-      riskLevel: resolveRiskLevel(tool),
-      hasParameters: Boolean(tool.parameters),
-    }))
+    return this.list().map((tool) => {
+      const category = resolveCategory(tool)
+      return {
+        name: tool.name,
+        description: tool.description,
+        enabled: resolveEnabled(tool, this.overrides),
+        riskLevel: resolveRiskLevel(tool),
+        category,
+        concurrencySafe: resolveConcurrencySafe(tool, category),
+        maxOutputChars: resolveMaxOutputChars(tool),
+        hasParameters: Boolean(tool.parameters),
+      }
+    })
   }
 
   /** 规划阶段仅暴露已启用且带 parameters 的工具 */
@@ -84,6 +125,22 @@ export class ToolRegistry {
     const tool = this.tools.get(name)
     if (!tool) return undefined
     return resolveRiskLevel(tool)
+  }
+
+  getExecutionPolicy(
+    name: string,
+    _input?: unknown,
+    _ctx?: AgentToolContext,
+  ): ToolExecutionPolicy | undefined {
+    const tool = this.tools.get(name)
+    if (!tool) return undefined
+    const category = resolveCategory(tool)
+    return {
+      category,
+      concurrencySafe: resolveConcurrencySafe(tool, category),
+      maxOutputChars: resolveMaxOutputChars(tool),
+      riskLevel: resolveRiskLevel(tool),
+    }
   }
 
   /** 注销工具(技能卸载用)。幂等:未注册时静默。 */

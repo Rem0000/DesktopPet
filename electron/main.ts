@@ -38,6 +38,8 @@ import {
 } from './chat/chatController'
 import type { ChatService } from './chat/chatService'
 import { initializeNovelController } from './novel/novelController'
+import { initializeAgentController } from './agent/agentController'
+import type { AgentControllerHandle } from './agent/agentController'
 import { ensureDataDirs, resolveDataSubpath } from './projectPaths'
 import { closeDatabase } from './db/database'
 import { initializeSecurity } from './security'
@@ -50,6 +52,7 @@ let chatWindow: BrowserWindow | null = null
 let novelWindow: BrowserWindow | null = null
 let traceWindow: BrowserWindow | null = null
 let chatService: ChatService | null = null
+let agentController: AgentControllerHandle | null = null
 let tray: Tray | null = null
 let clickThrough = false
 let cursorFocusTimer: ReturnType<typeof setInterval> | null = null
@@ -756,6 +759,14 @@ app.whenReady().then(async () => {
       mainWindow.webContents.send('pet:agent-state', state)
     }
   })
+  agentController = await initializeAgentController({
+    getProviderConfig: () => getChatRuntimeProviderConfig(),
+    broadcast: (event) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send('agent:event', event)
+      }
+    },
+  })
   await initializeNovelController(() => getChatRuntimeProviderConfig())
   setActiveLive2DDirGetter(() => activeLive2DDir)
   setReminderPresenters({
@@ -789,5 +800,7 @@ app.on('window-all-closed', () => {
 
 // 退出前 checkpoint WAL 并关闭唯一写连接；重复调用是安全的。
 app.on('will-quit', () => {
+  agentController?.dispose()
+  agentController = null
   closeDatabase()
 })

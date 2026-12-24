@@ -37,7 +37,8 @@ flowchart LR
 |---|---|---|---|---|
 | P0 | ✅ 已完成 | 2026-11-10 | 2026-11-10 | 分支 `spike/sqlite`，开发环境全通过，打包环境有路径问题待 P1 修复 |
 | P1 | ✅ 已完成 | 2026-11-10 | 2026-12-23 | SQLite 持久化、检索适配、迁移与 Store 接入完成，测试通过 |
-| P2–P7 | ⚪ 未开始 | | | |
+| P2 | ✅ 已完成 | 2026-12-23 | 2026-12-24 | ReAct Core、SQLite checkpoint、审批中断恢复、IPC 与 Trace 接入完成，测试通过 |
+| P3–P7 | ⚪ 未开始 | | | |
 
 ---
 
@@ -94,19 +95,19 @@ flowchart LR
 
 **目标**：新的自主循环运行时，具备持久化、可中断、可恢复的能力。旧 `AgentRuntime` 保留。
 
-- [ ] 契约（`src/agent/contracts.ts`）：`AgentEvent`、`RunStatus`、`StopReason`、`TodoItem`、`ApprovalPreview`、`PermissionMode`
-- [ ] Provider：`AgentModel` 接口；`DeepSeekAgentModel` 基于 `ChatOpenAI.bindTools().stream()`，同时输出 token、tool_calls、usage，支持 `reasoning_content`
-- [ ] `electron/agent/graph.ts`：节点 `prepare` / `agent` / `approve` / `tools` / `guard` / `finalize`（方案 §4.1）
-  - [ ] `messagesStateReducer` + 原生 `ToolMessage`
-  - [ ] `approve` 节点使用 `interrupt()`；对外提供 `resume(runId, decisions)`
-  - [ ] `guard`：maxSteps、token 预算、重复调用检测、连续失败检测
-  - [ ] 只读工具并行，写工具串行
-- [ ] `ToolRegistry` 扩展字段：`category`、`concurrencySafe`、`maxOutputChars`、`describeForApproval`；旧工具补齐默认值
-- [ ] `electron/agent/runManager.ts`：创建、取消、恢复 Run；每个 thread 只允许一个活跃 Run；启动时扫描中断的 Run
-- [ ] `electron/agent/agentController.ts`：IPC `agent:threads:*`、`agent:run:start|cancel|resume|snapshot`、`agent:approval:respond`，事件通道 `agent:event`（所有入参用 `require*` 校验）
-- [ ] Trace 接入：每个节点包一层 span，记录 step 级事件
-- [ ] 测试：mock 模型驱动的多步测试；interrupt / resume 测试；进程「崩溃」模拟（丢弃图实例后用同一个 thread_id 续跑）
-- [ ] 验收：在临时 UI 或测试中完成「搜索 → 读 → 总结」的 5+ 步任务；中途 kill 后可以续跑
+- [x] 契约（`src/agent/contracts.ts`）：`AgentEvent`、`RunStatus`、`StopReason`、`TodoItem`、`ApprovalPreview`、`PermissionMode`
+- [x] Provider：`AgentModel` 接口；`DeepSeekAgentModel` 基于 `ChatOpenAI.bindTools().stream()`，同时输出 token、tool_calls、usage，支持 `reasoning_content`
+- [x] `electron/agent/graph.ts`：节点 `prepare` / `agent` / `approve` / `tools` / `guard` / `finalize`（方案 §4.1）
+  - [x] `messagesStateReducer` + 原生 `ToolMessage`
+  - [x] `approve` 节点使用 `interrupt()`；对外提供 `resume(runId, decisions)`
+  - [x] `guard`：maxSteps、token 预算、重复调用检测、连续失败检测
+  - [x] 只读工具并行，写工具串行
+- [x] `ToolRegistry` 扩展字段：`category`、`concurrencySafe`、`maxOutputChars`、`describeForApproval`；旧工具补齐默认值
+- [x] `electron/agent/runManager.ts`：创建、取消、恢复 Run；每个 thread 只允许一个活跃 Run；启动时扫描中断的 Run
+- [x] `electron/agent/agentController.ts`：IPC `agent:threads:*`、`agent:run:start|cancel|resume|snapshot`、`agent:approval:respond`，事件通道 `agent:event`（所有入参用 `require*` 校验）
+- [x] Trace 接入：每个节点包一层 span，记录 step 级事件
+- [x] 测试：mock 模型驱动的多步测试；interrupt / resume 测试；进程「崩溃」模拟（丢弃图实例后用同一个 thread_id 续跑）
+- [x] 验收：在临时 UI 或测试中完成「搜索 → 读 → 总结」的 5+ 步任务；中途 kill 后可以续跑
 
 ---
 
