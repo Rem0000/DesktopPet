@@ -88,7 +88,7 @@ export type PendingToolCall = {
  * 每次调用 MUST 返回文本与计量：`usage` 为 provider 报告的 token 用量（未缓存输入 / 输出 /
  * 缓存读 / 缓存写四类互斥计数，推理 token 为输出子集）；provider 未返回用量时由实现按字符
  * 密度估算并置 `estimated: true`，MUST NOT 伪造成精确计量。流式调用额外返回首字延迟。
- * 详见 openspec/changes/add-agent-trace-module/（design D4/D8）。
+ * 相关行为由本文件契约与对应测试约束。
  */
 export type ChatProvider = {
   readonly kind: string

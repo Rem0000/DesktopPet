@@ -1,7 +1,7 @@
 # DesktopPet 简历技术亮点与面试问答
 
 > 目标岗位：**大模型应用 / 智能体（Agent）** · 目标时间：**今年秋招**  
-> 随开发同步维护。OpenSpec 路线：`agent-platform-resume-track`（Agent 主线）、`novel-writing-studio`（小说工坊）。  
+> 随开发同步维护。主线：`agent-platform-resume-track`（Agent 主线）、`novel-writing-studio`（小说工坊）。
 > TTS/本地音色已调研后搁置（4060 8GB 显存紧张），**本期不作为交付与简历主叙事**。
 
 ## 项目一句话（秋招版）
@@ -24,7 +24,7 @@
 8. 实现**消息级重要性加权裁剪**：`ChatMessage` 增写入期启发式 `importance`（关键事实/提问/长消息/工具成功加权），超预算裁剪改为「近期窗口逐字保留 + 窗口外按 importance 高→低补齐、输出保序」，`context-config.json` 可配 `importanceTrim`；让重要的早期事实不再被琐碎闲聊顶掉。
 9. 实现**助手回复 Markdown 安全渲染**：助手消息以 `react-markdown` 渲染（标题/列表/代码块/表格/引用/链接，`remark-gfm`），用户消息保持纯文本；流式期逐字纯文本、完成态一次渲染；raw HTML 由渲染器默认转义为纯文本（不产生可执行 DOM 节点，符合 CSP）。
 
-> 第 2、3 条中「可观测 / 可检索 / RAG / 评测」已在 `agent-platform-resume-track` 落地；离线 eval **32/32** 通过（见 `evals/`）。第 4 条对应 OpenSpec `novel-writing-studio`（26/26 tasks 已落地）。第 5 条对应 `living-pet-relationship`（36/36 tasks 已落地，详见 §10）。第 6 条对应 `context-management-strategy`，详见 §11。第 7–9 条对应 `episode-memory-importance-trimming` 与 `assistant-markdown-rendering`，详见 §12。
+> 第 2、3 条中「可观测 / 可检索 / RAG / 评测」已在 `agent-platform-resume-track` 落地；离线 eval **32/32** 通过（见 `evals/`）。第 4 条对应 `novel-writing-studio`（26/26 项任务已完成）。第 5 条对应 `living-pet-relationship`（36/36 tasks 已落地，详见 §10）。第 6 条对应 `context-management-strategy`，详见 §11。第 7–9 条对应 `episode-memory-importance-trimming` 与 `assistant-markdown-rendering`，详见 §12。
 
 ## 项目架构与架构模式（面试核心认知）
 
@@ -92,7 +92,7 @@
 | P2 | 7–8 | 本地 md/txt RAG + 引用展示 | 「检索增强与降幻觉」 |
 | P3 | 9–10 | ≥20 条 eval + confirm 闸门 + 敏感遮罩 | 「有指标、有安全边界」 |
 
-当前进度：P0–P3 与验收材料已落地（OpenSpec tasks 全勾选）；`novel-writing-studio` 一期 26/26、`living-pet-relationship` 36/36、`context-management-strategy` 已落地；`episode-memory-importance-trimming`（episode 自动沉淀 + 消息级重要性裁剪）与 `assistant-markdown-rendering`（助手 Markdown 渲染）已落地；TTS 仍搁置。长对话上下文遗忘已修复（见 §11 与文末「已知问题与待办」）。
+当前进度：P0–P3 与验收材料已落地（验收任务全部完成）；`novel-writing-studio` 一期 26/26、`living-pet-relationship` 36/36、`context-management-strategy` 已落地；`episode-memory-importance-trimming`（episode 自动沉淀 + 消息级重要性裁剪）与 `assistant-markdown-rendering`（助手 Markdown 渲染）已落地；TTS 仍搁置。长对话上下文遗忘已修复（见 §11 与文末「已知问题与待办」）。
 
 ## 技术亮点（可写简历）
 
@@ -536,7 +536,7 @@ A：Agent 主线、小说工坊一期、活的关系状态、分层上下文工�
 - 2026-08-13：完成 `agent-skills`（**渐进式加载技能模块**）：技能 = 标准目录（`skills/<id>/skill.md` frontmatter+规则、`script/tools.js`、`references/`），启动只扫 frontmatter 生成轻量索引（`SkillRegistry.scan` 常驻），`skillRouter` 在 `recall` 节点对用户输入做确定性触发词扫描，命中才读 `skill.md` 规则注入提示词并动态 `require` `script/tools.js` 注册工具；互斥激活 + 退出卸载（`ToolRegistry.unregister` 新增）；新增 `read_skill_file` 工具（仅技能目录内、realpath 防穿越）；初始两技能——共情回声（情绪公式安抚，优先级最高）、智慧猜谜（1-100 猜数字，generate_secret/compare/end_game + 模块级游戏状态，超 10 次/退出终止）；技能目录随版本控制并 `extraResources` 打包；`skills:list` IPC 可观测；新增 18 单测、全套 278 通过
 - 2026-08-13：**有状态多轮技能加固**（agent-skills 收尾，见 §14）：两个真实会话暴露猜数字工具不可靠（模型编造胜负 / 跳过工具凭记忆编提示）。根因：工具结果被 `formatToolResultsForModel` 折叠不进上下文 + 渐进式加载对有状态多轮技能不匹配。五条修复——① `generate_secret` 谜底**绝不回填**模型（给答案会消灭调工具动机，第一版翻车教训）；② skill.md 硬规则（每次数字必须先调 `compare_guess`）；③ 游戏状态按 `sessionId` 隔离（`Map<sessionId,game>`）；④ 猜数字工具**一次性加载常驻** `defaultToolRegistry`（不绑激活态）；⑤ `generate_secret` 幂等仅覆盖未猜过、猜中残留一律开新局（修复次数延续）。新增 `guessnumberTools.test.ts` + 结果回填/谜底不泄露用例，全套 49 文件 293 通过
 - 2026-08-13：上下文占用按会话统计 + Claude Code 风格来源拆分（更新 §11）：修复多会话使用量错乱（`AgentRuntime.lastContextUsage` 单一全局字段 → `ContextUsageTracker` 按 `packageId/sessionId` 记录最近一次组装观测，`chat:context:usage` 接收 `sessionId`）；拆分 **Messages / System tools / System prompt / Memory files / Skills** 五类来源占比（systemPrompt 内嵌记忆/技能文本剔除防重复、工具目录按 JSON Schema 近似）；聊天窗「上下文 X%」改为向上弹出浮层卡片（absolute 锚定、z-index 高于聊天内容）展示占比条 + 合计字符；消息气泡底部增加发送/回复时间戳；顺带修复输入框被压缩（误删 `.chat-composer` 的 `flex: 0 0 auto` 已还原）；新增 `contextUsage.test.ts`，全套 292 测试通过
-- 2026-08-13：**会话摘要触发点提前到「可见窗口溢出」**（上下文压缩策略收尾，更新 §11）：`total > budget` 仍晚于可见窗口溢出——可见窗口（预算 − systemPrompt − 摘要槽 − 5%）先溢出，总量 26k~40k 之间最早消息被窗口静默丢弃且无摘要兜底。改为 `assemble` 用与 `trimToBudget` 相同口径反推被窗口丢弃的 `early`、`ensureSessionSummary` 直接消费 `early/recentIds`（不再猜窗口边界），消息刚被挤出窗口即概括；摘要槽固定预留 `0.12·budget` 使窗口边界不随摘要是否存在漂移（避免「摘要出现→窗口收缩→挤出更多未概括消息」震荡）；新增回归单测锁住"总量未超预算但窗口溢出仍生成摘要"；同步 OpenSpec `agent-memory` 规格与今日 worklog
+- 2026-08-13：**会话摘要触发点提前到「可见窗口溢出」**（上下文压缩策略收尾，更新 §11）：`total > budget` 仍晚于可见窗口溢出——可见窗口（预算 − systemPrompt − 摘要槽 − 5%）先溢出，总量 26k~40k 之间最早消息被窗口静默丢弃且无摘要兜底。改为 `assemble` 用与 `trimToBudget` 相同口径反推被窗口丢弃的 `early`、`ensureSessionSummary` 直接消费 `early/recentIds`（不再猜窗口边界），消息刚被挤出窗口即概括；摘要槽固定预留 `0.12·budget` 使窗口边界不随摘要是否存在漂移（避免「摘要出现→窗口收缩→挤出更多未概括消息」震荡）；新增回归单测锁住"总量未超预算但窗口溢出仍生成摘要"；同步 `agent-memory` 架构说明与今日 worklog
 - 2026-08-18：**工具输出渲染模型重构 `tool-output-render-model`**（修复 RAG 引用接地，P1 事故根因收口）：`formatToolResultsForModel` 中央按工具名分派、成功工具折叠为通用占位符 → 真实 LLM judge 因看不到 `search_knowledge` excerpt 把 grounded 回答判 1 分（P1 组装层确定性复现 + P3 真模型对照证明「原文透传即逐字引用」，与 §14 猜数字同源结构性失效）。六条方案——① **`AgentTool.renderForModel(output, guardConfig?)` 下放**：每个工具自带成功结果渲染，内容型 MUST 透传真实输出（search_history/web_search/web_fetch/search_knowledge/read_skill_file/技能真值）；② **`ToolRegistry.register()` 强制校验**缺 renderForModel 即 fail-fast，消灭静默退化；③ 技能渲染从 agentRuntime 迁入 `skillRegistry`（含 compare_guess 真值 status/attempts、generate_secret 谜底绝不回填）；④ memory/relationship/reminders 无内容工具补专属如实成功行（cancel 软失败不再谎报「成功」）；⑤ `formatToolResultsForModel` 只留跨工具策略（失败/取消/记住意图/关系意图/空成功提示/不可信区隔离），成功渲染委托 registry；⑥ judge real 断言从「至少一条 pass」加严为「与 expectedPass 符合率 ≥ 0.8」+ citation 分类 2/2 必过。全套 50 文件 302 用例通过、typecheck 干净、eval:judge（mock）绿；real 模式需 `DEEPSEEK_API_KEY`（本机未设置，待有 key 环境跑 D5 门槛）
 - 2026-08-18：**RAG faithfulness 评测**（独立评测，RAGAS 风格 claim 级接地）：`evals/faithfulness/` + `npm run eval:faithfulness[:real]`。度量 `supported_claims/total_claims`（≥0.9 判忠实），16 场景五类（grounded/hallucination/misquote/partial/unanswerable），文档用 app 自身知识库语料；mock 模式 = 度量数学 + 数据完整性 + 真实 KnowledgeStore 检索冒烟 + lexical 基线（离线近似），real 模式 = DeepSeek judge 拆解+判定 + 2 个 `generate` 场景真实模型端到端生成（grounding 约束单轮补全）。**真实验证 agreement=1.000（16/16 与金标一致）**，真实运行发现并修复 judge 缺陷（如实「未找到」豁免 + claim 必须直接改写自回答原文）；全套 54 文件 313 用例通过
 - 2026-08-18：**真实库 faithfulness 端到端评测 `eval:faithfulness:kb`**（修掉 mock 边界质疑——打分 context 不再手写 excerpt）：对真实 `data/knowledge` 全库 + 真实 BGE，取 `queries.real.json` 24 条人工核心 query，每 query `store.search` 实际 hits 作 context → LLM 以 grounding 约束生成 → LLM judge 判忠实。**真跑结果（24/24 全过）：faithfulness mean=0.997 / passRate=1.0，检索诊断 P@4=0.535、MRR@4=0.708、空召回=0、平均 hits=3.96**——检索质量中等（与 IR 基线 P@4≈0.55 吻合）但生成回答没有编造出实际召回片段之外的内容（检索差时如实 abstain 计入忠实）。诚实边界如实标注：生成是「单轮 grounding 补全」非完整 AgentRuntime（无 plan→tool→replan）；共享 judge/generate prompt 抽到 `evals/faithfulness/prompts.ts` 复用

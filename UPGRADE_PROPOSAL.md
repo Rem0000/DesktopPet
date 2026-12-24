@@ -40,7 +40,7 @@ normalize → recall → plan → toolBoundary → maybeReplan ─┬→ toolBou
 | Tavily 网页搜索/抓取、不可信区隔离 | `tavily*.ts`、`untrustedContent.ts` | 保留 |
 | Provider 抽象（DeepSeek / OpenAI 兼容） | `deepSeekProvider.ts`、`providerFactory.ts` | 扩展为原生 tool-calling 多 Provider |
 | Live2D 桌宠、气泡、提醒 | `src/pet/`、`electron/reminders/` | 作为智能体的「状态化身」与通知通道 |
-| OpenSpec 工作流、evals | `openspec/`、`evals/` | 每个阶段按 change 推进；新增 agentic 评测 |
+| 规格与评测工作流 | `evals/` | 每个阶段补充可重复执行的规格说明与评测；新增 agentic 评测 |
 
 ---
 
@@ -513,4 +513,4 @@ type AgentEvent =
 | Shell 无强沙箱 | 中 | 审批 + 规则 + 环境变量脱敏；后续评估隔离执行 |
 | 上下文膨胀导致成本高 | 中 | 输出截断 + 压缩 + 子智能体 + 前缀缓存 |
 | 新旧运行时并存的维护成本 | 中 | Profile 化；新 Core 达到 companion 对等后删除旧 Runtime |
-| 范围过大 | 进度失控 | 严格分阶段，每个阶段一个 OpenSpec change，都有可演示的里程碑 |
+| 范围过大 | 进度失控 | 严格分阶段，每个阶段都有可演示的里程碑 |

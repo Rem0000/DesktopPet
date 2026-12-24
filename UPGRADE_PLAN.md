@@ -1,7 +1,7 @@
 # DesktopPet → 桌面智能体助手 升级计划
 
 > 配套方案：[UPGRADE_PROPOSAL.md](./UPGRADE_PROPOSAL.md)
-> 每个阶段对应一个 OpenSpec change（`openspec/changes/<name>/`，按 proposal → design → specs → tasks 流程推进，完成后归档），并在 `docs/worklog/` 记录。
+> 每个阶段记录目标、设计决策、任务清单与验收结果，并在 `docs/worklog/` 记录。
 > 工期按 1 名全职开发估算，仅供参考。
 
 ## 总览
@@ -18,7 +18,7 @@ flowchart LR
   P6 --> P7
 ```
 
-| 阶段 | OpenSpec change 名 | 里程碑（可演示） |
+| 阶段 | 里程碑代号 | 里程碑（可演示） |
 |---|---|---|
 | P0 | `spike-sqlite-persistence` | 打包后的 exe 中 SQLite + 向量 + checkpoint 冒烟测试全部通过 |
 | P1 | `sqlite-persistence-layer` | 旧数据迁移到 `agent.db`，现有功能和 37 个 eval 不回退 |
@@ -58,7 +58,7 @@ flowchart LR
 - [x] 在 `npm run dev` 中跑通（8/8 通过）
 - [⚠️] 在 `npm run pack` 后的 `release/win-unpacked` 中跑通（构建成功，运行时遇到 `ensureDataDirs()` 路径问题）
 - [x] 性能基线：1 万向量的暴力检索 P50=51-110ms, P95=65-116ms（与现有 HNSW 对比待 P1 补充）
-- [x] 产出 `openspec/changes/spike-sqlite-persistence/design.md`，写明结论
+- [x] 产出 P0 技术验证报告并记录在 `docs/worklog/`，写明结论
 
 **决策门**
 
@@ -179,7 +179,7 @@ flowchart LR
 - [ ] 安全评测：网页、文件、命令输出中的 prompt 注入；工作区越界；危险命令
 - [ ] 性能：启动时间、DB 体积、10 万向量检索延迟、长会话 UI 渲染（虚拟列表）
 - [ ] 打包：确认 better-sqlite3 / sqlite-vec / ripgrep / onnxruntime 的 asarUnpack；在干净的 Windows 机器上安装验证
-- [ ] 文档：更新 `README.md`、`CLAUDE.md`（新架构）、`openspec/specs/` 下新增 `agent-core`、`workspace-tools`、`permissions`、`persistence` 规范
+- [ ] 文档：更新 `README.md`、`CLAUDE.md`（新架构），并在 `docs/` 补充 `agent-core`、`workspace-tools`、`permissions`、`persistence` 说明
 - [ ] 发布 `v0.2.0`
 
 **验收指标（建议）**

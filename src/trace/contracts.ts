@@ -4,7 +4,7 @@
  * 设计对标 DeepSeek Harness 的 `session.jsonl`：会话级 append-only 事件流，
  * 首行为不可变 header，事件带会话内稠密递增的 seq 与 epoch ms time，
  * token 用量与上下文占用等聚合值全部是从事件流折叠出的「投影」，而非另写一份聚合。
- * 详见 openspec/changes/add-agent-trace-module/design.md。
+ * 相关行为由本文件契约与对应测试约束。
  */
 
 /** 日志格式版本：仅在 header/信封/核心语义变化时递增 */

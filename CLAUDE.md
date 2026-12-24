@@ -74,7 +74,7 @@ Cubism 2/4 runtime cores ship in `public/live2d/` (served via the custom `pet-as
 
 ## Working practices
 
-- **Spec-driven development (OpenSpec).** Canonical requirements live in `openspec/specs/<subsystem>/spec.md` (the `pet-agent-runtime`, `agent-memory`, `hybrid-retrieval`, `local-rag`, and `novel-*` specs are the best architecture references). Feature work goes through `openspec/changes/<change>/` (proposal → design → specs → tasks), archived when done. The `.cursor/` commands/skills (`opsx-propose`, `opsx-apply`, etc.) wrap this workflow — follow the same rhythm. `highlight_resume_pet.md` summarizes current deliverables and eval status.
+- **Architecture references.** Treat the implementation, tests, README, and project documentation under `docs/` as the source of truth for subsystem behavior. Keep `highlight_resume_pet.md` aligned with current deliverables and eval status.
 - **Daily worklog.** At the end of each work session, create or append `docs/worklog/YYYY-MM-DD.md` recording what changed that day (features/fixes, evals, decisions, pending items), kept in sync with `highlight_resume_pet.md`'s 维护记录. This is the per-day audit trail for the interview prep story.
 - **Behavioral requirements are enforced in prompt constraints.** Hard rules about what the model may claim (e.g. no fake memory-write success, remember-intent routing to persona vs `remember_fact`) are encoded as Chinese instructions in `agentRuntime.ts` and covered by eval scenarios in `evals/`.
 - **Secrets.** API keys are held only in the main process (`safeStorage` when possible), never round-tripped to the renderer or written to chat logs. Do not introduce VITE_-exposed env secrets.
